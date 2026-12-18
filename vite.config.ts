@@ -19,27 +19,5 @@ export default defineConfig({
       typeCheck: true
     },
     ignorePatterns: ['**/dist/**', '**/output/**']
-  },
-
-  // Vite Task 任务编排
-  run: {
-    tasks: {
-      pack: {
-        command: 'pnpm --filter @mihomo-config/cli pack:cli'
-      },
-      test: {
-        command: 'pnpm --filter @mihomo-config/cli test'
-      },
-      'build:rules': {
-        command: 'pnpm --filter @mihomo-config/config build:rules',
-        dependsOn: ['pack'],
-        cache: false
-      },
-      'build:config': {
-        command: 'pnpm --filter @mihomo-config/config build:config',
-        dependsOn: ['pack'],
-        cache: false
-      }
-    }
   }
 })

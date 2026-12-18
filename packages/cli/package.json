@@ -4,10 +4,11 @@
   "description": "Declarative multi-profile mihomo config & rule-provider CLI + DSL",
   "license": "MIT",
   "bin": {
-    "mhc": "./dist/cli.mjs",
-    "mihomo-config": "./dist/cli.mjs"
+    "mhc": "./bin/mhc.mjs",
+    "mihomo-config": "./bin/mhc.mjs"
   },
   "files": [
+    "bin",
     "dist"
   ],
   "type": "module",

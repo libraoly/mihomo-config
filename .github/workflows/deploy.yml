@@ -30,11 +30,14 @@ jobs:
       - name: Install dependencies
         run: vp install --frozen-lockfile
 
+      - name: Pack CLI
+        run: pnpm run pack
+
       - name: Check (fmt + type-aware lint + TS7 typecheck + test)
         run: vp check --deny-warnings && pnpm typecheck && pnpm test
 
-      - name: Pack CLI & build public rule-providers
-        run: vp run pack && pnpm --filter @mihomo-config/config exec mhc rules
+      - name: Build public rule-providers
+        run: pnpm --filter @mihomo-config/config exec mhc rules
 
       - name: Deploy rules to release branch
         uses: peaceiris/actions-gh-pages@v4

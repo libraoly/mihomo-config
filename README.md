@@ -58,8 +58,8 @@ flowchart LR
 前置要求：Node >= 26.0.0、pnpm >= 12.0.0。
 
 ```bash
-# 安装依赖
-vp install
+# 安装依赖并打包 CLI 引擎
+vp install && pnpm run pack
 
 # 生成 age 密钥（默认保存至 ~/.config/sops/age/keys.txt，已有可跳过）
 pnpm mhc secrets keygen

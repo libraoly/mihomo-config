@@ -1,0 +1,46 @@
+name: Build Public Rule Providers
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-rules
+  cancel-in-progress: false
+
+jobs:
+  build-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version: '26'
+          cache: true
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Check (fmt + type-aware lint + TS7 typecheck + test)
+        run: vp check --deny-warnings && pnpm typecheck && pnpm test
+
+      - name: Pack CLI & build public rule-providers
+        run: vp run pack && pnpm --filter @mihomo-config/config exec mhc rules
+
+      - name: Deploy rules to release branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: release
+          publish_dir: ./packages/config/output/rules
+          force_orphan: true
+          commit_message: 'ci: update public rule-providers'

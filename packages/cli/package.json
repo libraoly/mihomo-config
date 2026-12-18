@@ -1,0 +1,32 @@
+{
+  "name": "@mihomo-config/cli",
+  "version": "1.0.0",
+  "description": "Declarative multi-profile mihomo config & rule-provider CLI + DSL",
+  "license": "MIT",
+  "bin": {
+    "mhc": "./dist/cli.mjs",
+    "mihomo-config": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "scripts": {
+    "pack:cli": "vp pack",
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "age-encryption": "^0.3.1",
+    "citty": "^0.2.2",
+    "consola": "^3.4.2",
+    "jiti": "^2.7.0",
+    "yaml": "^2.9.1"
+  }
+}

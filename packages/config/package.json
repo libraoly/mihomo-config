@@ -1,0 +1,14 @@
+{
+  "name": "@mihomo-config/config",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:rules": "mhc rules",
+    "build:config": "mhc config",
+    "build": "mhc all",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mihomo-config/cli": "workspace:*"
+  }
+}

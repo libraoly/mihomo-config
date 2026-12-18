@@ -87,15 +87,17 @@ jobs:
             writeFileSync(process.argv[1], `${lines.join("\n")}\n`, "utf8")
           ' "${NOTES_FILE}"
 
+          RELEASE_TITLE="Rules $(date -u '+%Y-%m-%d %H:%M UTC')"
+
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${assets[@]}" --clobber
             gh release edit "${TAG}" \
-              --title "Public Rule Providers" \
+              --title "${RELEASE_TITLE}" \
               --notes-file "${NOTES_FILE}" \
               --latest
           else
             gh release create "${TAG}" "${assets[@]}" \
-              --title "Public Rule Providers" \
+              --title "${RELEASE_TITLE}" \
               --notes-file "${NOTES_FILE}" \
               --latest
           fi

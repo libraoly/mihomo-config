@@ -38,7 +38,7 @@ mihomo-config/
 ```mermaid
 flowchart LR
   subgraph CI["公开规则流水线（GitHub Actions）"]
-    R["src/rulesets"] -->|"mhc rules"| G["release 分支"]
+    R["src/rulesets"] -->|"mhc rules"| G["GitHub Release (rules)"]
   end
 
   subgraph Local["本地配置构建流"]
@@ -71,10 +71,10 @@ pnpm mhc secrets init
 pnpm mhc secrets lock
 
 # 无密钥试跑示例模板，验证本地构建链路
-PROVIDER_BASE_URL=https://raw.githubusercontent.com/<owner>/<repo>/release pnpm mhc config --profile work --allow-example-secrets
+PROVIDER_BASE_URL=https://github.com/<owner>/<repo>/releases/download/rules pnpm mhc config --profile work --allow-example-secrets
 
 # 正式生成全部环境配置
-PROVIDER_BASE_URL=https://raw.githubusercontent.com/<owner>/<repo>/release pnpm run build:config
+PROVIDER_BASE_URL=https://github.com/<owner>/<repo>/releases/download/rules pnpm run build:config
 ```
 
 ### 2. 日常维护与多机同步
@@ -88,7 +88,7 @@ PROVIDER_BASE_URL=https://raw.githubusercontent.com/<owner>/<repo>/release pnpm 
 
 1. 运行 `vp check --deny-warnings && pnpm typecheck && pnpm test`。
 2. 打包 CLI 并运行 `mhc rules` 构建公开 `rule-providers`，自动跳过 `private: true` 的私有规则集。
-3. 将 `packages/config/output/rules` 以 `force-orphan` 方式发布到 `release` 分支，供客户端按 `providerInterval` 周期拉取更新。
+3. 将 `packages/config/output/rules` 发布到滚动 GitHub Release（tag `rules`），自动覆盖更新产物、生成规则统计说明并清理过期附件，供客户端按 `providerInterval` 周期拉取更新。
 
 ## 个人化定制指南
 
@@ -121,9 +121,9 @@ PROVIDER_BASE_URL=https://raw.githubusercontent.com/<owner>/<repo>/release pnpm 
 
 所有环境变量仅在 [packages/config/mihomo.config.ts](packages/config/mihomo.config.ts) 中读取：
 
-| 变量名              | 是否必填                   | 用途                                                            |
-| ------------------- | -------------------------- | --------------------------------------------------------------- |
-| `PROVIDER_BASE_URL` | 构建 `config` / `all` 必填 | 公开 `rule-providers` 远程基准 URL，通常指向仓库 `release` 分支 |
-| `AGE_RECIPIENT`     | 可选                       | `lock` 加密时显式指定 age 公钥                                  |
-| `AGE_SECRET_KEY`    | 可选                       | 直接以字符串传入 age 私钥，适合无明文私钥落盘环境               |
-| `AGE_KEY_FILE`      | 可选                       | 自定义 age 私钥文件路径，默认兼容 `~/.config/sops/age/keys.txt` |
+| 变量名              | 是否必填                   | 用途                                                                                                                                   |
+| ------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROVIDER_BASE_URL` | 构建 `config` / `all` 必填 | 公开 `rule-providers` 远程基准 URL，通常指向 GitHub Release 下载地址（如 `https://github.com/<owner>/<repo>/releases/download/rules`） |
+| `AGE_RECIPIENT`     | 可选                       | `lock` 加密时显式指定 age 公钥                                                                                                         |
+| `AGE_SECRET_KEY`    | 可选                       | 直接以字符串传入 age 私钥，适合无明文私钥落盘环境                                                                                      |
+| `AGE_KEY_FILE`      | 可选                       | 自定义 age 私钥文件路径，默认兼容 `~/.config/sops/age/keys.txt`                                                                        |

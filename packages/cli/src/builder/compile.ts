@@ -1,7 +1,8 @@
 import { mergeGroups } from '@/dsl/create'
 import { compileRuleset, serializeRuleProviderYaml } from '@/pipeline/compiler'
+import { collectCustomItems } from '@/pipeline/custom'
 import { demoteRules } from '@/pipeline/demoter'
-import type { ProfileDef, ResolvedConfig, RouteEntry, RulesetDef, RulesetManifest } from '@/types/config'
+import type { ManifestDemoteType, ProfileDef, ResolvedConfig, RouteEntry } from '@/types/config'
 import type {
   DemoteType,
   DnsConfig,
@@ -25,6 +26,8 @@ const IP_RULE_TYPES = new Set([
   'SRC-IP-CIDR',
   'SRC-IP-SUFFIX'
 ])
+
+const ALL_DEMOTE_TYPES: readonly DemoteType[] = ['domain', 'ip', 'classical']
 
 /**
  * 按顶层逗号拆分 Mihomo 规则字符串，忽略括号内部逗号
@@ -80,30 +83,7 @@ function mergeByName<T extends { name: string }>(baseItems: readonly T[], extraI
   return result
 }
 
-function resolvePublicBehaviors(ruleset: RulesetDef, manifest: RulesetManifest | null): DemoteType[] {
-  const allowed = ruleset.behaviors ? new Set<DemoteType>(ruleset.behaviors) : null
-
-  if (manifest) {
-    const matched = manifest.entries.filter((e) => e.ruleset === ruleset.name).map((e) => e.demoteType)
-    if (matched.length > 0) {
-      return allowed ? matched.filter((b) => allowed.has(b)) : matched
-    }
-  }
-
-  const hasSources = (ruleset.sources?.length ?? 0) > 0
-  if (!hasSources && ruleset.rules && ruleset.rules.length > 0) {
-    const demoted = demoteRules(ruleset.rules, { keepProcessRules: ruleset.keepProcessRules ?? true })
-    const behaviors: DemoteType[] = []
-    if (demoted.domains.size > 0 && (!allowed || allowed.has('domain'))) behaviors.push('domain')
-    if (demoted.ips.size > 0 && (!allowed || allowed.has('ip'))) behaviors.push('ip')
-    if (demoted.classical.size > 0 && (!allowed || allowed.has('classical'))) behaviors.push('classical')
-    return behaviors
-  }
-
-  return [...(ruleset.behaviors ?? ['domain', 'ip', 'classical'])]
-}
-
-function formatInlineRule(rawRule: string, defaultTarget: string): string {
+function formatInlineRule(rawRule: string, defaultTarget: string, noResolve = true): string {
   const parts = splitRuleArgs(rawRule)
   const type = parts[0] ?? ''
 
@@ -112,16 +92,83 @@ function formatInlineRule(rawRule: string, defaultTarget: string): string {
   }
 
   if (parts.length === 2 && type) {
-    return IP_RULE_TYPES.has(type)
+    return IP_RULE_TYPES.has(type) && noResolve
       ? `${type},${parts[1]},${defaultTarget},no-resolve`
       : `${type},${parts[1]},${defaultTarget}`
   }
 
   if (parts.length === 3 && parts[2] === 'no-resolve') {
-    return `${type},${parts[1]},${defaultTarget},no-resolve`
+    return noResolve ? `${type},${parts[1]},${defaultTarget},no-resolve` : `${type},${parts[1]},${defaultTarget}`
   }
 
   return rawRule
+}
+
+function formatRuleSetRule(key: string, target: string, demoteType: DemoteType): string {
+  return demoteType === 'domain' ? `RULE-SET,${key},${target}` : `RULE-SET,${key},${target},no-resolve`
+}
+
+function createHttpRuleProvider(params: {
+  key: string
+  demoteType: ManifestDemoteType
+  baseUrl: string
+  interval: number
+  proxy?: string
+}): RuleProvider {
+  const format = params.demoteType === 'classical' ? 'yaml' : 'mrs'
+  const behavior = params.demoteType === 'ip' ? 'ipcidr' : params.demoteType === 'classical' ? 'classical' : 'domain'
+  const filename = `${params.key}.${format}`
+
+  return {
+    type: 'http',
+    behavior,
+    format,
+    url: `${params.baseUrl}/${filename}`,
+    path: `./rule-providers/${filename}`,
+    interval: params.interval,
+    ...(params.proxy ? { proxy: params.proxy } : {})
+  }
+}
+
+function resolveRuleSetExpression(expr: string, profileName: string): string {
+  if (!expr.startsWith('rule-set:')) return expr
+
+  const tokenMap: Record<string, string> = {
+    'custom-direct-domain': `custom-${profileName}-direct-domain`,
+    'custom-direct-ip': `custom-${profileName}-direct-ip`,
+    'custom-direct-classical': `custom-${profileName}-direct-classical`,
+    'custom-proxy-domain': `custom-${profileName}-proxy-domain`,
+    'custom-proxy-ip': `custom-${profileName}-proxy-ip`,
+    'custom-proxy-classical': `custom-${profileName}-proxy-classical`,
+    'custom-fakeip': `custom-${profileName}-fakeip`
+  }
+
+  const names = expr
+    .slice('rule-set:'.length)
+    .split(',')
+    .map((part) => {
+      const trimmed = part.trim()
+      return tokenMap[trimmed] ?? trimmed
+    })
+
+  return `rule-set:${names.join(',')}`
+}
+
+function expandNameserverPolicy(
+  policy: Record<string, string | string[]> | undefined,
+  profileName: string
+): Record<string, string | string[]> | undefined {
+  if (!policy) return undefined
+  const expanded: Record<string, string | string[]> = {}
+  for (const [key, value] of Object.entries(policy)) {
+    expanded[resolveRuleSetExpression(key, profileName)] = value
+  }
+  return expanded
+}
+
+function isDnsResolvingGeoipRule(rule: string): boolean {
+  const parts = splitRuleArgs(rule)
+  return parts[0] === 'GEOIP' && !parts.includes('no-resolve')
 }
 
 export interface LocalRuleFile {
@@ -138,13 +185,12 @@ export interface CompiledProfile {
 export interface CompileProfileInput {
   profile: ProfileDef
   resolved: ResolvedConfig
-  manifest: RulesetManifest | null
   timestamp: string
 }
 
 /** 将 base、profile 与 rulesets 编译为 MihomoConfig */
 export function compileProfile(input: CompileProfileInput): CompiledProfile {
-  const { profile, resolved, manifest, timestamp } = input
+  const { profile, resolved, timestamp } = input
   const base = resolved.base
   if (!base) {
     throw new Error(`[${profile.name}] 缺少 base 配置`)
@@ -180,11 +226,24 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
     ...baseMatch
   ]
 
+  const customItems = collectCustomItems(base, profile)
   const ruleProviders: Record<string, RuleProvider> = {}
   const finalRules: string[] = []
-  const extraFakeIpFilter: string[] = []
-  const extraSkipSniff: string[] = []
-  const extraTunExclude: string[] = []
+  const publicFakeIpFilter: string[] = []
+  const privateFakeIpFilter: string[] = []
+  const extraSkipSniff: string[] = [...customItems.skipSniff]
+  const extraTunExclude: string[] = [...customItems.tunExclude]
+
+  const emittedProviderKeys = new Set<string>()
+  const referencedPublicBehaviors = new Map<string, Set<DemoteType>>()
+  const referencedCustomBehaviors = new Map<'direct' | 'proxy', Set<DemoteType>>()
+
+  const recordEmittedKey = (key: string) => {
+    if (emittedProviderKeys.has(key)) {
+      warnings.push(`[${profile.name}] rule-provider "${key}" 在规则表中被重复引用`)
+    }
+    emittedProviderKeys.add(key)
+  }
 
   for (const route of orderedRoutes) {
     if ('match' in route) {
@@ -193,7 +252,46 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
     }
 
     if ('rule' in route) {
-      finalRules.push(formatInlineRule(route.rule, route.target))
+      finalRules.push(formatInlineRule(route.rule, route.target, route.noResolve ?? true))
+      continue
+    }
+
+    if ('custom' in route) {
+      if (!resolved.providerBaseUrl) {
+        throw new Error(`[${profile.name}] 自定义规则集 "custom-${route.custom}" 需要配置 providerBaseUrl`)
+      }
+
+      const target =
+        route.custom === 'direct'
+          ? (profile.custom?.directTarget ?? base.custom?.directTarget ?? route.target)
+          : (profile.custom?.proxyTarget ?? base.custom?.proxyTarget ?? route.target)
+
+      if (!target) {
+        throw new Error(`[${profile.name}] 自定义规则集路由 custom="${route.custom}" 缺少 target`)
+      }
+
+      const behaviors = route.behaviors ?? ALL_DEMOTE_TYPES
+      let seen = referencedCustomBehaviors.get(route.custom)
+      if (!seen) {
+        seen = new Set()
+        referencedCustomBehaviors.set(route.custom, seen)
+      }
+
+      for (const demoteType of behaviors) {
+        const key = `custom-${profile.name}-${route.custom}-${demoteType}`
+        if (!ruleProviders[key]) {
+          ruleProviders[key] = createHttpRuleProvider({
+            key,
+            demoteType,
+            baseUrl: resolved.providerBaseUrl,
+            interval: resolved.customProviderInterval,
+            proxy: resolved.providerProxy
+          })
+        }
+        recordEmittedKey(key)
+        seen.add(demoteType)
+        finalRules.push(formatRuleSetRule(key, target, demoteType))
+      }
       continue
     }
 
@@ -202,7 +300,13 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
       throw new Error(`[${profile.name}] 路由引用的规则集 "${route.ruleset}" 未定义`)
     }
 
-    if (ruleset.fakeIpFilter) extraFakeIpFilter.push(...ruleset.fakeIpFilter)
+    if (ruleset.fakeIpFilter) {
+      if (ruleset.private) {
+        privateFakeIpFilter.push(...ruleset.fakeIpFilter)
+      } else {
+        publicFakeIpFilter.push(...ruleset.fakeIpFilter)
+      }
+    }
     if (ruleset.skipSniff) extraSkipSniff.push(...ruleset.skipSniff)
     if (ruleset.tunExclude) extraTunExclude.push(...ruleset.tunExclude)
 
@@ -210,20 +314,37 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
       if (!resolved.providerBaseUrl) {
         throw new Error(`[${profile.name}] 公开规则集 "${ruleset.name}" 需要配置 providerBaseUrl`)
       }
-      const behaviors = resolvePublicBehaviors(ruleset, manifest)
-      for (const demoteType of behaviors) {
-        const key = `${ruleset.name}-${demoteType}`
-        const filename = `${key}.yaml`
-        ruleProviders[key] = {
-          type: 'http',
-          behavior: demoteType === 'domain' ? 'domain' : demoteType === 'ip' ? 'ipcidr' : 'classical',
-          url: `${resolved.providerBaseUrl}/${filename}`,
-          path: `./rule-providers/${filename}`,
-          interval: resolved.providerInterval
+
+      const allowed = ruleset.behaviors ?? ALL_DEMOTE_TYPES
+      const allowedSet = new Set<DemoteType>(allowed)
+      const selected = route.behaviors ? [...route.behaviors] : [...allowed]
+
+      for (const b of selected) {
+        if (!allowedSet.has(b)) {
+          throw new Error(`[${profile.name}] 路由引用规则集 "${ruleset.name}" 的 behavior "${b}" 未在规则集定义中启用`)
         }
-        finalRules.push(
-          demoteType === 'ip' ? `RULE-SET,${key},${route.target},no-resolve` : `RULE-SET,${key},${route.target}`
-        )
+      }
+
+      let seen = referencedPublicBehaviors.get(ruleset.name)
+      if (!seen) {
+        seen = new Set()
+        referencedPublicBehaviors.set(ruleset.name, seen)
+      }
+
+      for (const demoteType of selected) {
+        const key = `${ruleset.name}-${demoteType}`
+        if (!ruleProviders[key]) {
+          ruleProviders[key] = createHttpRuleProvider({
+            key,
+            demoteType,
+            baseUrl: resolved.providerBaseUrl,
+            interval: resolved.providerInterval,
+            proxy: resolved.providerProxy
+          })
+        }
+        recordEmittedKey(key)
+        seen.add(demoteType)
+        finalRules.push(formatRuleSetRule(key, route.target, demoteType))
       }
       continue
     }
@@ -234,6 +355,7 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
         demoteRules(privateRules, { keepProcessRules: ruleset.keepProcessRules ?? true })
       ])
       const allowedBehaviors = ruleset.behaviors ? new Set<DemoteType>(ruleset.behaviors) : null
+      const requestedBehaviors = route.behaviors ? new Set<DemoteType>(route.behaviors) : null
       const buckets: Array<{ type: DemoteType; items: string[] }> = [
         { type: 'domain', items: compiled.domains },
         { type: 'ip', items: compiled.ips },
@@ -242,6 +364,7 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
       for (const bucket of buckets) {
         if (bucket.items.length === 0) continue
         if (allowedBehaviors && !allowedBehaviors.has(bucket.type)) continue
+        if (requestedBehaviors && !requestedBehaviors.has(bucket.type)) continue
         const key = `${ruleset.name}-${bucket.type}`
         const filename = `${key}.yaml`
         localRuleFiles.push({
@@ -255,19 +378,46 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
         ruleProviders[key] = {
           type: 'file',
           behavior: bucket.type === 'domain' ? 'domain' : bucket.type === 'ip' ? 'ipcidr' : 'classical',
+          format: 'yaml',
           path: `./rule-providers/${profile.name}/${filename}`
         }
-        finalRules.push(
-          bucket.type === 'ip' ? `RULE-SET,${key},${route.target},no-resolve` : `RULE-SET,${key},${route.target}`
-        )
+        recordEmittedKey(key)
+        finalRules.push(formatRuleSetRule(key, route.target, bucket.type))
       }
     } else {
       for (const r of privateRules) {
         const trimmed = r.trim()
         if (!trimmed || trimmed.startsWith('#')) continue
-        finalRules.push(formatInlineRule(trimmed, route.target))
+        finalRules.push(formatInlineRule(trimmed, route.target, true))
       }
     }
+  }
+
+  for (const [rulesetName, seen] of referencedPublicBehaviors) {
+    const ruleset = rulesetMap.get(rulesetName)
+    if (!ruleset) continue
+    const expected = ruleset.behaviors ?? ALL_DEMOTE_TYPES
+    for (const b of expected) {
+      if (!seen.has(b)) {
+        warnings.push(`[${profile.name}] 公开规则集 "${rulesetName}" 的 behavior "${b}" 未在任何路由中被引用`)
+      }
+    }
+  }
+
+  for (const [kind, seen] of referencedCustomBehaviors) {
+    for (const b of ALL_DEMOTE_TYPES) {
+      if (!seen.has(b)) {
+        warnings.push(`[${profile.name}] 自定义规则集 "custom-${profile.name}-${kind}" 的 behavior "${b}" 未被引用`)
+      }
+    }
+  }
+
+  if (profile.blockQuic ?? base.blockQuic) {
+    const quicRejectRule = 'AND,((NETWORK,UDP),(DST-PORT,443)),REJECT'
+    const geoipIdx = finalRules.findIndex(isDnsResolvingGeoipRule)
+    const matchIdx = finalRules.findIndex((r) => splitRuleArgs(r)[0] === 'MATCH')
+    const insertIdx = geoipIdx !== -1 ? geoipIdx : matchIdx !== -1 ? matchIdx : finalRules.length
+    finalRules.splice(insertIdx, 0, quicRejectRule)
   }
 
   const mergedRouteExclude = uniqueMerge(
@@ -283,14 +433,35 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
         }
       : undefined
 
-  const mergedFakeIpFilter = uniqueMerge(
-    uniqueMerge(base.dns?.['fake-ip-filter'], profile.dns?.['fake-ip-filter']),
-    extraFakeIpFilter
+  const hasCustom = Boolean(base.custom || profile.custom || orderedRoutes.some((r) => 'custom' in r))
+  let mergedFakeIpFilter: string[] | undefined
+  if (hasCustom) {
+    if (!resolved.providerBaseUrl) {
+      throw new Error(`[${profile.name}] 自定义 fake-ip-filter 规则集需要配置 providerBaseUrl`)
+    }
+    const fakeIpKey = `custom-${profile.name}-fakeip`
+    ruleProviders[fakeIpKey] = createHttpRuleProvider({
+      key: fakeIpKey,
+      demoteType: 'fakeip',
+      baseUrl: resolved.providerBaseUrl,
+      interval: resolved.customProviderInterval,
+      proxy: resolved.providerProxy
+    })
+    mergedFakeIpFilter = uniqueMerge([`rule-set:${fakeIpKey}`], privateFakeIpFilter)
+  } else {
+    mergedFakeIpFilter = uniqueMerge(uniqueMerge(base.dns?.['fake-ip-filter'], profile.dns?.['fake-ip-filter']), [
+      ...publicFakeIpFilter,
+      ...privateFakeIpFilter
+    ])
+  }
+
+  const mergedNameserverPolicy = expandNameserverPolicy(
+    mergeRecord(base.dns?.['nameserver-policy'], profile.dns?.['nameserver-policy']),
+    profile.name
   )
-  const mergedNameserverPolicy = mergeRecord(base.dns?.['nameserver-policy'], profile.dns?.['nameserver-policy'])
   const mergedHosts = mergeRecord(base.dns?.hosts, profile.dns?.hosts)
   const mergedDns: DnsConfig | undefined =
-    base.dns || profile.dns || extraFakeIpFilter.length > 0
+    base.dns || profile.dns || (mergedFakeIpFilter?.length ?? 0) > 0
       ? {
           ...base.dns,
           ...profile.dns,

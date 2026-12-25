@@ -8,6 +8,8 @@ import type { PrivateBundle } from '@/overlay'
  * - 运行 `pnpm mhc secrets lock` 加密归档为 `src/secrets.local.ts.age`
  */
 export default {
+  controllerSecret: 'REPLACE_WITH_CONTROLLER_SECRET',
+
   sharedProxies: defineProxies({
     proxies: [
       proxy.vless({

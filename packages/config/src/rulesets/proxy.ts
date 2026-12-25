@@ -44,6 +44,5 @@ export const proxy = defineRuleset({
     bm7('Speedtest'),
     bm7('Wikipedia')
   ],
-  rules: ['DOMAIN-SUFFIX,day.app'],
   behaviors: ['domain', 'ip', 'classical']
 })

@@ -1,6 +1,6 @@
-import { defineRuleset } from '@mihomo-config/cli'
+import { defineFragment } from '@mihomo-config/cli'
 
-export const tailscale = defineRuleset({
+export const tailscale = defineFragment({
   name: 'tailscale',
   description: 'Tailscale / Headscale 控制面与 CGNAT 网段直连',
   rules: [
@@ -17,5 +17,5 @@ export const tailscale = defineRuleset({
   ],
   fakeIpFilter: ['*.ts.net', '*.tailscale.com', '*.tailscale.io'],
   skipSniff: ['+.tailscale.io'],
-  tunExclude: ['100.64.0.0/10']
+  tunExclude: ['100.64.0.0/10', 'fd7a:115c:a1e0::/48']
 })

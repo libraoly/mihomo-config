@@ -1,4 +1,5 @@
 import { defineProfile } from '@mihomo-config/cli'
+import { directPorts } from '@/custom'
 
 export const home = defineProfile({
   name: 'home',
@@ -10,5 +11,7 @@ export const home = defineProfile({
   tun: {
     enable: false
   },
-  prependRoutes: [{ ruleset: 'direct-ports', target: 'DIRECT' }]
+  custom: {
+    direct: [directPorts]
+  }
 })

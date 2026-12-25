@@ -1,6 +1,6 @@
-import { defineRuleset } from '@mihomo-config/cli'
+import { defineFragment } from '@mihomo-config/cli'
 
-export const cloudflared = defineRuleset({
+export const cloudflared = defineFragment({
   name: 'cloudflared',
   description: 'Cloudflare Tunnel 域名、IP',
   rules: [

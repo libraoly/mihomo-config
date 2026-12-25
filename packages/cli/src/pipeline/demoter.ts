@@ -1,3 +1,4 @@
+import { validateCidr, validateDomainSetEntry } from '@/pipeline/validator'
 import { RULE_TYPES, type RuleType } from '@/types/mihomo'
 
 export interface DemotedResult {
@@ -9,12 +10,23 @@ export interface DemotedResult {
 
 export interface DemoteOptions {
   keepProcessRules?: boolean
+  /** 严格模式：遇非法域名或 CIDR 直接抛错（用于自定义规则） */
+  strict?: boolean
 }
 
-function normalizeDomainSuffix(value: string): string {
-  if (value.startsWith('+.')) return value
-  if (value.startsWith('*.')) return `+.${value.slice(2)}`
-  return `+.${value}`
+export function normalizeDomain(value: string): string {
+  return value.trim().toLowerCase().replace(/\.+$/, '')
+}
+
+export function normalizeDomainSuffix(value: string): string {
+  const cleaned = normalizeDomain(value)
+    .replace(/^(?:\+\.|\*\.|\.+)/, '')
+    .replace(/^\.+/, '')
+  return `+.${cleaned}`
+}
+
+function recordDropped(dropped: Map<string, number>, key: string): void {
+  dropped.set(key, (dropped.get(key) ?? 0) + 1)
 }
 
 export function demoteRules(payload: readonly string[], opts: DemoteOptions = {}): DemotedResult {
@@ -31,21 +43,51 @@ export function demoteRules(payload: readonly string[], opts: DemoteOptions = {}
     const type = parts[0] as RuleType
 
     if (!RULE_TYPES.includes(type)) {
-      dropped.set(type || 'UNKNOWN', (dropped.get(type || 'UNKNOWN') ?? 0) + 1)
+      recordDropped(dropped, type || 'UNKNOWN')
       continue
     }
 
     switch (type) {
-      case 'DOMAIN':
-        if (parts[1]) domains.add(parts[1])
+      case 'DOMAIN': {
+        const rawDomain = parts[1]
+        if (!rawDomain) break
+        const normalized = normalizeDomain(rawDomain)
+        const err = validateDomainSetEntry(normalized)
+        if (err) {
+          if (opts.strict) throw new Error(`非法域名规则 "${trimmed}": ${err}`)
+          recordDropped(dropped, 'INVALID-DOMAIN')
+          break
+        }
+        domains.add(normalized)
         break
-      case 'DOMAIN-SUFFIX':
-        if (parts[1]) domains.add(normalizeDomainSuffix(parts[1]))
+      }
+      case 'DOMAIN-SUFFIX': {
+        const rawSuffix = parts[1]
+        if (!rawSuffix) break
+        const normalized = normalizeDomainSuffix(rawSuffix)
+        const err = validateDomainSetEntry(normalized)
+        if (err) {
+          if (opts.strict) throw new Error(`非法域名后缀规则 "${trimmed}": ${err}`)
+          recordDropped(dropped, 'INVALID-DOMAIN')
+          break
+        }
+        domains.add(normalized)
         break
+      }
       case 'IP-CIDR':
-      case 'IP-CIDR6':
-        if (parts[1]) ips.add(parts[1])
+      case 'IP-CIDR6': {
+        const rawCidr = parts[1]
+        if (!rawCidr) break
+        const normalized = rawCidr.trim()
+        const err = validateCidr(normalized)
+        if (err) {
+          if (opts.strict) throw new Error(`非法 IP 规则 "${trimmed}": ${err}`)
+          recordDropped(dropped, 'INVALID-IP')
+          break
+        }
+        ips.add(normalized)
         break
+      }
 
       case 'DOMAIN-WILDCARD':
       case 'DOMAIN-KEYWORD':
@@ -85,7 +127,7 @@ export function demoteRules(payload: readonly string[], opts: DemoteOptions = {}
         break
 
       default:
-        dropped.set(type, (dropped.get(type) ?? 0) + 1)
+        recordDropped(dropped, type)
         break
     }
   }

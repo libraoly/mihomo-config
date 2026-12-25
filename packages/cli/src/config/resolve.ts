@@ -3,6 +3,8 @@ import { resolveIdentityFile } from '@/secrets/age'
 import type { ResolvedConfig, UserConfig } from '@/types/config'
 
 const DEFAULT_PROVIDER_INTERVAL = 86400
+const DEFAULT_CUSTOM_PROVIDER_INTERVAL = 21600
+const DEFAULT_MIHOMO_VERSION = 'v1.19.36'
 const DEFAULT_OUT_DIR = 'output'
 const DEFAULT_LOCAL_SECRETS = 'src/secrets.local.ts'
 const DEFAULT_ENCRYPTED_SECRETS = 'src/secrets.local.ts.age'
@@ -26,6 +28,12 @@ export function resolveConfig(userConfig: UserConfig, opts: ResolveConfigOptions
   const manifestPath = path.join(rulesDir, 'manifest.json')
 
   const providerBaseUrl = userConfig.providerBaseUrl?.trim().replace(/\/+$/, '') || undefined
+  const providerProxy = userConfig.providerProxy?.trim() || undefined
+  const mihomoBin = userConfig.mihomoBin?.trim() || undefined
+  const mihomoCacheDir = userConfig.mihomoCacheDir?.trim()
+    ? path.resolve(root, userConfig.mihomoCacheDir.trim())
+    : undefined
+  const mihomoVersion = userConfig.mihomoVersion?.trim() || DEFAULT_MIHOMO_VERSION
 
   return {
     root,
@@ -44,6 +52,11 @@ export function resolveConfig(userConfig: UserConfig, opts: ResolveConfigOptions
     },
     providerBaseUrl,
     providerInterval: userConfig.providerInterval ?? DEFAULT_PROVIDER_INTERVAL,
+    customProviderInterval: userConfig.customProviderInterval ?? DEFAULT_CUSTOM_PROVIDER_INTERVAL,
+    providerProxy,
+    mihomoBin,
+    mihomoCacheDir,
+    mihomoVersion,
     rulesets: userConfig.rulesets ?? [],
     base: userConfig.base,
     profiles: userConfig.profiles ?? []

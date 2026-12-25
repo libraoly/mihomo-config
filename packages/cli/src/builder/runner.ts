@@ -1,23 +1,10 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import YAML from 'yaml'
 import { compileProfile } from '@/builder/compile'
 import { validateMihomoConfig } from '@/builder/validator'
 import { logger } from '@/core/logger'
-import type { ResolvedConfig, RulesetManifest } from '@/types/config'
-
-async function readManifestIfExists(manifestPath: string): Promise<RulesetManifest | null> {
-  try {
-    const raw = await readFile(manifestPath, 'utf8')
-    return JSON.parse(raw) as RulesetManifest
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
-      return null
-    }
-    const msg = err instanceof Error ? err.message : String(err)
-    throw new Error(`读取规则集清单 ${manifestPath} 失败：${msg}`)
-  }
-}
+import type { ResolvedConfig } from '@/types/config'
 
 export interface BuildConfigOptions {
   profile?: string
@@ -31,8 +18,7 @@ export async function buildConfigs(resolved: ResolvedConfig, opts: BuildConfigOp
 
   await mkdir(resolved.profilesDir, { recursive: true })
 
-  const manifest = await readManifestIfExists(resolved.manifestPath)
-  const timestamp = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  const timestamp = new Date().toISOString()
 
   const targetProfiles = opts.profile
     ? resolved.profiles.filter((p) => p.name === opts.profile)
@@ -47,7 +33,6 @@ export async function buildConfigs(resolved: ResolvedConfig, opts: BuildConfigOp
     const compiled = compileProfile({
       profile,
       resolved,
-      manifest,
       timestamp
     })
 

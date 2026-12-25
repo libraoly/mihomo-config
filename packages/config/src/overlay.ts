@@ -10,6 +10,8 @@ export interface PrivateProfileOverlay {
 export interface PrivateBundle {
   /** 全局共享节点与订阅 */
   sharedProxies: ProxiesDef
+  /** External Controller API 鉴权密钥 */
+  controllerSecret?: string
   /** 叠加至公共底座的私有策略组或路由 */
   base?: PrivateProfileOverlay
   /** 按 profile 名称叠加的专属节点、策略组与路由 */

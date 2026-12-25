@@ -222,7 +222,62 @@ export function validateMihomoConfig(profileName: string, config: MihomoConfig):
 
   issues.push(...detectCycles(profileName, config))
 
-  const ruleProviderNames = new Set(Object.keys(config['rule-providers'] ?? {}))
+  const ruleProviders = config['rule-providers'] ?? {}
+  const ruleProviderNames = new Set(Object.keys(ruleProviders))
+
+  for (const [providerName, provider] of Object.entries(ruleProviders)) {
+    if (provider.behavior === 'classical' && provider.format === 'mrs') {
+      issues.push({
+        level: 'error',
+        message: `[${profileName}] rule-provider "${providerName}" 的 behavior 为 classical，不支持 format: mrs`
+      })
+    }
+    if (provider.proxy && !isKnownTarget(provider.proxy)) {
+      issues.push({
+        level: 'error',
+        message: `[${profileName}] rule-provider "${providerName}" 的 proxy 引用了未定义目标 "${provider.proxy}"`
+      })
+    }
+  }
+
+  const validateDnsRuleSetRef = (expr: string, fieldLabel: string) => {
+    if (!expr.startsWith('rule-set:')) return
+    const names = expr
+      .slice('rule-set:'.length)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (names.length === 0) {
+      issues.push({
+        level: 'error',
+        message: `[${profileName}] ${fieldLabel} 的 rule-set 引用不能为空："${expr}"`
+      })
+      return
+    }
+    for (const name of names) {
+      const provider = ruleProviders[name]
+      if (!provider) {
+        issues.push({
+          level: 'error',
+          message: `[${profileName}] ${fieldLabel} 引用了未定义的 rule-provider "${name}"`
+        })
+      } else if (provider.behavior !== 'domain') {
+        issues.push({
+          level: 'error',
+          message: `[${profileName}] ${fieldLabel} 引用的 rule-provider "${name}" 必须是 domain behavior（当前为 ${provider.behavior}）`
+        })
+      }
+    }
+  }
+
+  for (const policyKey of Object.keys(config.dns?.['nameserver-policy'] ?? {})) {
+    validateDnsRuleSetRef(policyKey, 'dns.nameserver-policy')
+  }
+
+  for (const filterItem of config.dns?.['fake-ip-filter'] ?? []) {
+    validateDnsRuleSetRef(filterItem, 'dns.fake-ip-filter')
+  }
+
   for (const rule of config.rules ?? []) {
     const parts = splitRuleArgs(rule)
     const type = parts[0]

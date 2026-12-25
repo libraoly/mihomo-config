@@ -1,6 +1,6 @@
-import { defineRuleset } from '@mihomo-config/cli'
+import { defineFragment } from '@mihomo-config/cli'
 
-export const directPorts = defineRuleset({
+export const directPorts = defineFragment({
   name: 'direct-ports',
   description: '常见远程管理与邮件端口直连',
   rules: [

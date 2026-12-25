@@ -4,9 +4,12 @@ const BLACKMATRIX7_BASE = 'https://raw.githubusercontent.com/blackmatrix7/ios_ru
 
 export function bm7(path: string, file?: string): UpstreamSource {
   const id = `bm7-${(file ?? path).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+  const urls = file
+    ? [`${BLACKMATRIX7_BASE}/${path}/${file}.yaml`]
+    : [`${BLACKMATRIX7_BASE}/${path}/${path}_Classical.yaml`, `${BLACKMATRIX7_BASE}/${path}/${path}.yaml`]
   return {
     id,
-    url: `${BLACKMATRIX7_BASE}/${path}/${file ?? path}.yaml`,
+    urls,
     format: 'yaml'
   }
 }

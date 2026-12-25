@@ -9,5 +9,7 @@ export const work = defineProfile({
   tun: {
     enable: true
   },
-  prependRoutes: [{ rule: 'PROCESS-NAME,RustDesk', target: 'DIRECT' }]
+  custom: {
+    direct: ['PROCESS-NAME,RustDesk']
+  }
 })

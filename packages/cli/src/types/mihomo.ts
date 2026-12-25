@@ -250,7 +250,8 @@ export interface RuleProvider {
   url?: string
   path?: string
   interval?: number
-  format?: 'yaml'
+  format?: 'yaml' | 'text' | 'mrs'
+  proxy?: string
 }
 
 export interface TunConfig {

@@ -21,8 +21,26 @@ export interface ConfigEnv {
 
 export interface UpstreamSource {
   id: string
-  url: string
+  urls: readonly string[]
   format?: 'yaml' | 'list'
+}
+
+export interface CustomFragmentDef<Name extends string = string> {
+  name: Name
+  description?: string
+  rules: readonly string[]
+  fakeIpFilter?: readonly string[]
+  skipSniff?: readonly string[]
+  tunExclude?: readonly string[]
+}
+
+export type CustomRuleItem = CustomFragmentDef | string
+
+export interface CustomConfigDef {
+  direct?: readonly CustomRuleItem[]
+  proxy?: readonly CustomRuleItem[]
+  directTarget?: string
+  proxyTarget?: string
 }
 
 export interface RulesetDef<Name extends string = string> {
@@ -48,11 +66,18 @@ export type RouteEntry<RulesetName extends string = string, Target extends strin
   | {
       ruleset: RulesetName | (string & {})
       target: Target | (string & {})
+      behaviors?: readonly DemoteType[]
       mode?: 'inline' | 'file'
+    }
+  | {
+      custom: 'direct' | 'proxy'
+      target?: Target | (string & {})
+      behaviors?: readonly DemoteType[]
     }
   | {
       rule: string
       target: Target | (string & {})
+      noResolve?: boolean
     }
   | {
       match: Target | (string & {})
@@ -67,6 +92,8 @@ export interface BaseConfigDef {
   dns?: DnsConfig
   sniffer?: SnifferConfig
   proxies?: ProxiesDef
+  custom?: CustomConfigDef
+  blockQuic?: boolean
   groups: readonly ProxyGroup[]
   routes: readonly RouteEntry[]
 }
@@ -79,6 +106,8 @@ export interface ProfileDef<Name extends string = string> {
   dns?: Partial<DnsConfig>
   sniffer?: Partial<SnifferConfig>
   proxies?: ProxiesDef
+  custom?: CustomConfigDef
+  blockQuic?: boolean
   groups?: readonly ProxyGroupEntry[]
   prependRoutes?: readonly RouteEntry[]
   appendRoutes?: readonly RouteEntry[]
@@ -117,6 +146,16 @@ export interface UserConfig {
   providerBaseUrl?: string
   /** rule-provider 更新间隔 */
   providerInterval?: number
+  /** 自定义 rule-provider 更新间隔 */
+  customProviderInterval?: number
+  /** HTTP rule-provider 拉取代理组 */
+  providerProxy?: string
+  /** mihomo 可执行文件路径 */
+  mihomoBin?: string
+  /** mihomo 自动下载与缓存目录 */
+  mihomoCacheDir?: string
+  /** 自动下载的 mihomo 版本号 */
+  mihomoVersion?: string
   /** 纯 TypeScript 密钥管理配置 */
   secrets?: SecretsConfig
   rulesets?: readonly RulesetDef[]
@@ -138,16 +177,26 @@ export interface ResolvedConfig {
   secrets: ResolvedSecretsConfig
   providerBaseUrl?: string
   providerInterval: number
+  customProviderInterval: number
+  providerProxy?: string
+  mihomoBin?: string
+  mihomoCacheDir?: string
+  mihomoVersion: string
   rulesets: readonly RulesetDef[]
   base?: BaseConfigDef
   profiles: readonly ProfileDef[]
 }
 
+export type ManifestDemoteType = DemoteType | 'fakeip'
+
 export interface RulesetManifestEntry {
   ruleset: string
-  demoteType: DemoteType
-  filename: string
+  profile?: string
+  demoteType: ManifestDemoteType
+  formats: ('yaml' | 'mrs')[]
+  files: string[]
   count: number
+  placeholder: boolean
 }
 
 export interface RulesetManifest {

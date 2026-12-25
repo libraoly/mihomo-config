@@ -1,5 +1,6 @@
 import type {
   BaseConfigDef,
+  CustomFragmentDef,
   ProfileDef,
   ProxiesDef,
   RulesetDef,
@@ -12,6 +13,13 @@ import type {
  * 声明独立规则集
  */
 export function defineRuleset<const Name extends string>(def: RulesetDef<Name>): RulesetDef<Name> {
+  return def
+}
+
+/**
+ * 声明可复用的自定义规则片段
+ */
+export function defineFragment<const Name extends string>(def: CustomFragmentDef<Name>): CustomFragmentDef<Name> {
   return def
 }
 

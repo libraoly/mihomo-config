@@ -52,9 +52,20 @@ export async function loadSecrets<T>(opts: LoadSecretsOptions<T>): Promise<T> {
   }
 
   if (await fileExists(absEncrypted)) {
+    let identities: string[]
+    try {
+      identities = await loadAgeIdentities({ identity: opts.identity, identityFile: opts.identityFile })
+    } catch (err) {
+      if (allowExample && opts.example !== undefined) {
+        const reason = err instanceof Error ? err.message : String(err)
+        logger.warn(`无法加载 age 私钥（${reason}），当前以示例配置试跑`)
+        return opts.example
+      }
+      throw err
+    }
+
     try {
       const armored = await readFile(absEncrypted, 'utf8')
-      const identities = await loadAgeIdentities({ identity: opts.identity, identityFile: opts.identityFile })
       const plaintext = await decryptAgeText(armored, identities)
       const mod = await jiti.evalModule(plaintext, {
         filename: absLocal,

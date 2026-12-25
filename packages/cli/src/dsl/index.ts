@@ -15,5 +15,5 @@ export {
   type SelectGroupOptions,
   type UrlTestGroupOptions
 } from '@/dsl/create'
-export { defineBase, defineConfig, defineProfile, defineProxies, defineRuleset } from '@/dsl/define'
+export { defineBase, defineConfig, defineFragment, defineProfile, defineProxies, defineRuleset } from '@/dsl/define'
 export { proxy } from '@/dsl/proxy'

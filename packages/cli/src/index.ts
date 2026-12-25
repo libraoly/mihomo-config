@@ -1,6 +1,7 @@
 export { type CompiledProfile, type CompileProfileInput, compileProfile, splitRuleArgs } from '@/builder/compile'
 export { type BuildConfigOptions, buildConfigs } from '@/builder/runner'
 export { type ValidationIssue, validateMihomoConfig } from '@/builder/validator'
+export { loadEnvFiles } from '@/config/env'
 export { type LoadConfigOptions, loadConfig } from '@/config/load'
 export { type ResolveConfigOptions, resolveConfig } from '@/config/resolve'
 export {
@@ -8,6 +9,7 @@ export {
   createDSL,
   defineBase,
   defineConfig,
+  defineFragment,
   defineProfile,
   defineProxies,
   defineRuleset,
@@ -26,6 +28,15 @@ export {
   type SelectGroupOptions,
   type UrlTestGroupOptions
 } from '@/dsl'
+export {
+  DEFAULT_MIHOMO_VERSION,
+  type DownloadMihomoBinOptions,
+  downloadMihomoBin,
+  getMihomoAssetName,
+  getMihomoDownloadUrl,
+  type ResolveMihomoBinOptions,
+  resolveMihomoBin
+} from '@/pipeline/mrs'
 export { type BuildRulesOptions, buildRules } from '@/pipeline/runner'
 export {
   decryptAgeText,
@@ -52,6 +63,10 @@ export type {
   BaseConfigDef,
   CommandKind,
   ConfigEnv,
+  CustomConfigDef,
+  CustomFragmentDef,
+  CustomRuleItem,
+  ManifestDemoteType,
   ProfileDef,
   ProxiesDef,
   ResolvedConfig,

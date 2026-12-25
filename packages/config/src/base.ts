@@ -1,8 +1,9 @@
-import { defineBase, mergeGroups, type ProxiesDef } from '@mihomo-config/cli'
+import { defineBase, mergeGroups, type ProxiesDef, type RouteEntry } from '@mihomo-config/cli'
+import { cloudflared, tailscale } from '@/custom'
 import { group } from '@/dsl'
 import { mergeBaseRoutes, mergeProxies, type PrivateProfileOverlay } from '@/overlay'
 
-export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay) {
+export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay, controllerSecret?: string) {
   const groups = [
     group.select('选择代理', {
       icon: 'Proxy',
@@ -36,19 +37,33 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
     })
   ]
 
-  const routes = [
-    { ruleset: 'tailscale', target: 'DIRECT' },
-    { ruleset: 'cloudflared', target: 'DIRECT' },
-    { ruleset: 'ai', target: 'AI 服务' },
-    { ruleset: 'direct', target: '自动直连' },
-    { ruleset: 'proxy', target: '选择代理' },
-    { rule: 'GEOIP,private,no-resolve', target: 'DIRECT' },
-    { rule: 'GEOIP,cn,no-resolve', target: 'DIRECT' },
+  const routes: RouteEntry[] = [
+    { rule: 'GEOIP,private', target: 'DIRECT' },
+    { custom: 'direct', target: 'DIRECT', behaviors: ['domain', 'ip'] },
+    { custom: 'proxy', target: '选择代理', behaviors: ['domain', 'ip'] },
+    { custom: 'direct', target: 'DIRECT', behaviors: ['classical'] },
+    { custom: 'proxy', target: '选择代理', behaviors: ['classical'] },
+    { ruleset: 'ai', target: 'AI 服务', behaviors: ['domain', 'classical'] },
+    { ruleset: 'direct', target: '自动直连', behaviors: ['domain'] },
+    { ruleset: 'proxy', target: '选择代理', behaviors: ['domain'] },
+    { ruleset: 'direct', target: '自动直连', behaviors: ['classical'] },
+    { ruleset: 'proxy', target: '选择代理', behaviors: ['classical'] },
+    { ruleset: 'ai', target: 'AI 服务', behaviors: ['ip'] },
+    { ruleset: 'direct', target: '自动直连', behaviors: ['ip'] },
+    { ruleset: 'proxy', target: '选择代理', behaviors: ['ip'] },
+    { rule: 'GEOIP,cn', target: '自动直连', noResolve: false },
     { match: '选择代理' }
   ]
 
   return defineBase({
     proxies: mergeProxies(proxies, overlay?.proxies),
+
+    custom: {
+      direct: [tailscale, cloudflared],
+      proxy: ['DOMAIN-SUFFIX,day.app']
+    },
+
+    blockQuic: false,
 
     general: {
       'mixed-port': 7890,
@@ -60,17 +75,15 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
       'log-level': 'warning',
       ipv6: true,
       'external-controller': '127.0.0.1:9090',
+      ...(controllerSecret ? { secret: controllerSecret } : {}),
       profile: {
         'store-selected': true,
         'store-fake-ip': true
       },
-      'geodata-mode': true,
-      'geodata-loader': 'memconservative',
+      'geodata-mode': false,
       'geo-auto-update': true,
       'geo-update-interval': 24,
       'geox-url': {
-        geoip: 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat',
-        geosite: 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat',
         mmdb: 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb',
         asn: 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb'
       },
@@ -139,21 +152,11 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
       nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
       'proxy-server-nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
       'nameserver-policy': {
-        'geosite:cn': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
-        'geosite:private': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
-        'geosite:gfw': ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
-        '+.google.com': ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
-        '+.youtube.com': ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
-        '+.twitter.com': ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
-        '+.x.com': ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
-        '+.github.com': ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query']
-      },
-      fallback: ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
-      'fallback-filter': {
-        geoip: true,
-        'geoip-code': 'CN',
-        ipcidr: ['240.0.0.0/4', '0.0.0.0/32', '127.0.0.1/32'],
-        domain: ['+.google.com', '+.facebook.com', '+.youtube.com', '+.twitter.com', '+.x.com']
+        'rule-set:custom-direct-domain': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+        'rule-set:custom-proxy-domain,ai-domain,proxy-domain': [
+          'https://1.1.1.1/dns-query',
+          'https://8.8.8.8/dns-query'
+        ]
       }
     },
 

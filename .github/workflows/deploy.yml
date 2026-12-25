@@ -14,6 +14,9 @@ concurrency:
   group: deploy-rules
   cancel-in-progress: false
 
+env:
+  MIHOMO_VERSION: v1.19.36
+
 jobs:
   build-rules:
     runs-on: ubuntu-latest
@@ -38,6 +41,28 @@ jobs:
 
       - name: Build public rule-providers
         run: pnpm --filter @mihomo-config/config exec mhc rules
+
+      - name: Verify generated configs with mihomo -t
+        run: |
+          set -euo pipefail
+          VERIFY_DIR="/tmp/mhc-verify"
+          rm -rf "${VERIFY_DIR}"
+          PROVIDER_BASE_URL="https://github.com/${{ github.repository }}/releases/download/rules" \
+            pnpm --filter @mihomo-config/config exec mhc config --allow-example-secrets -o "${VERIFY_DIR}"
+
+          mkdir -p "${VERIFY_DIR}/profiles/rule-providers" "${VERIFY_DIR}/profiles/proxy-providers"
+          cp packages/config/output/rules/*.mrs packages/config/output/rules/*.yaml "${VERIFY_DIR}/profiles/rule-providers/"
+          cat > "${VERIFY_DIR}/profiles/proxy-providers/airport-sub.yaml" <<'EOF'
+          proxies:
+            - name: Stub-Node
+              type: socks5
+              server: 127.0.0.1
+              port: 1080
+          EOF
+
+          ./.tmp/mihomo -t -d "${VERIFY_DIR}/profiles" -f "${VERIFY_DIR}/profiles/home.yaml"
+          ./.tmp/mihomo -t -d "${VERIFY_DIR}/profiles" -f "${VERIFY_DIR}/profiles/work.yaml"
+          rm -rf "${VERIFY_DIR}"
 
       - name: Publish rules to GitHub Release
         shell: bash
@@ -67,21 +92,27 @@ jobs:
             const manifest = JSON.parse(readFileSync(`${process.env.ASSETS_DIR}/manifest.json`, "utf8"))
             const entries = Array.isArray(manifest.entries) ? manifest.entries : []
             const totalRules = entries.reduce((sum, item) => sum + (Number(item.count) || 0), 0)
+            const totalFiles = entries.reduce((sum, item) => sum + (Array.isArray(item.files) ? item.files.length : 0), 0)
             const repo = process.env.GITHUB_REPOSITORY ?? "<owner>/<repo>"
             const tag = process.env.TAG ?? "rules"
             const shortSha = (process.env.GITHUB_SHA ?? "").slice(0, 7)
 
             const lines = [
-              "自动构建并发布的公开 Mihomo `rule-providers` 产物。",
+              "自动构建并发布的公开 Mihomo / Concord `rule-providers` 产物。",
               "",
-              `- 更新时间：\`${manifest.updatedAt ?? "unknown"} UTC\``,
+              `- 更新时间：\`${manifest.updatedAt ?? "unknown"}\``,
               ...(shortSha ? [`- 源提交：\`${shortSha}\``] : []),
               `- Provider Base URL：\`https://github.com/${repo}/releases/download/${tag}\``,
-              `- 产物总计：${entries.length} 个文件，${totalRules} 条规则`,
+              `- 产物总计：${entries.length} 组 provider，${totalFiles} 个文件，${totalRules} 条真实规则`,
               "",
-              "| Ruleset | Behavior | File | Rules |",
-              "| --- | --- | --- | ---: |",
-              ...entries.map((e) => `| ${e.ruleset} | ${e.demoteType} | \`${e.filename}\` | ${e.count} |`)
+              "| Ruleset | Profile | Behavior | Formats | Files | Rules |",
+              "| --- | --- | --- | --- | --- | ---: |",
+              ...entries.map((e) => {
+                const countLabel = e.placeholder ? "0 (placeholder)" : String(e.count)
+                const formatsLabel = Array.isArray(e.formats) ? e.formats.join(", ") : ""
+                const filesLabel = Array.isArray(e.files) ? e.files.map((f) => `\`${f}\``).join(", ") : ""
+                return `| ${e.ruleset} | ${e.profile ?? "-"} | ${e.demoteType} | ${formatsLabel} | ${filesLabel} | ${countLabel} |`
+              })
             ]
 
             writeFileSync(process.argv[1], `${lines.join("\n")}\n`, "utf8")

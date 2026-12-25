@@ -168,4 +168,44 @@ describe('validateMihomoConfig', () => {
       true
     )
   })
+
+  it('validates classical+mrs error, rule-provider.proxy targets, and dns rule-set references', () => {
+    const config: MihomoConfig = {
+      'proxy-groups': [{ name: 'Proxy', type: 'select', proxies: ['DIRECT'] }],
+      'rule-providers': {
+        'bad-classical': {
+          type: 'http',
+          behavior: 'classical',
+          format: 'mrs',
+          url: 'https://example.com/bad.mrs',
+          proxy: 'MissingProxyGroup'
+        },
+        'ip-set': {
+          type: 'http',
+          behavior: 'ipcidr',
+          format: 'mrs',
+          url: 'https://example.com/ip.mrs'
+        },
+        'domain-set': {
+          type: 'http',
+          behavior: 'domain',
+          format: 'mrs',
+          url: 'https://example.com/domain.mrs'
+        }
+      },
+      dns: {
+        'fake-ip-filter': ['rule-set:ip-set', 'rule-set:missing-fakeip'],
+        'nameserver-policy': {
+          'rule-set:domain-set,ip-set': ['https://1.1.1.1/dns-query']
+        }
+      },
+      rules: ['RULE-SET,domain-set,Proxy', 'MATCH,Proxy']
+    }
+
+    const issues = validateMihomoConfig('dns-ruleset', config)
+    expect(issues.some((i) => i.level === 'error' && i.message.includes('不支持 format: mrs'))).toBe(true)
+    expect(issues.some((i) => i.level === 'error' && i.message.includes('MissingProxyGroup'))).toBe(true)
+    expect(issues.some((i) => i.level === 'error' && i.message.includes('missing-fakeip'))).toBe(true)
+    expect(issues.filter((i) => i.level === 'error' && i.message.includes('必须是 domain behavior'))).toHaveLength(2)
+  })
 })

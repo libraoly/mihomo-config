@@ -32,6 +32,15 @@ const rulesCommand = defineCommand({
       type: 'boolean',
       default: false,
       description: '允许部分上游规则源拉取失败时继续输出'
+    },
+    'mihomo-bin': {
+      type: 'string',
+      description: '指定用于生成 .mrs 的 mihomo 可执行文件路径'
+    },
+    'no-mrs': {
+      type: 'boolean',
+      default: false,
+      description: '跳过 .mrs 转换，仅输出 YAML（仅限本地调试）'
     }
   },
   async run({ args }) {
@@ -41,7 +50,11 @@ const rulesCommand = defineCommand({
       command: 'rules'
     })
     logger.info(`已加载配置：${path.relative(process.cwd(), resolved.configFile ?? resolved.root)}`)
-    await buildRules(resolved, { allowPartial: args['allow-partial'] })
+    await buildRules(resolved, {
+      allowPartial: args['allow-partial'],
+      mihomoBin: args['mihomo-bin'],
+      noMrs: args['no-mrs']
+    })
   }
 })
 
@@ -99,6 +112,15 @@ const allCommand = defineCommand({
       type: 'boolean',
       default: false,
       description: '缺失真实密钥模块时允许使用 secrets.example.ts 试跑'
+    },
+    'mihomo-bin': {
+      type: 'string',
+      description: '指定用于生成 .mrs 的 mihomo 可执行文件路径'
+    },
+    'no-mrs': {
+      type: 'boolean',
+      default: false,
+      description: '跳过 .mrs 转换，仅输出 YAML（仅限本地调试）'
     }
   },
   async run({ args }) {
@@ -110,7 +132,11 @@ const allCommand = defineCommand({
       command: 'all'
     })
     logger.info(`已加载配置：${path.relative(process.cwd(), resolved.configFile ?? resolved.root)}`)
-    await buildRules(resolved, { allowPartial: args['allow-partial'] })
+    await buildRules(resolved, {
+      allowPartial: args['allow-partial'],
+      mihomoBin: args['mihomo-bin'],
+      noMrs: args['no-mrs']
+    })
     await buildConfigs(resolved, {
       profile: args.profile
     })

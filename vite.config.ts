@@ -9,7 +9,7 @@ export default defineConfig({
     singleQuote: true,
     semi: false,
     trailingComma: 'none',
-    ignorePatterns: ['**/dist/**', '**/output/**']
+    ignorePatterns: ['**/dist/**', '**/output/**', '**/.tmp/**']
   },
 
   // Oxlint 检查配置
@@ -18,6 +18,6 @@ export default defineConfig({
       typeAware: true,
       typeCheck: true
     },
-    ignorePatterns: ['**/dist/**', '**/output/**']
+    ignorePatterns: ['**/dist/**', '**/output/**', '**/.tmp/**']
   }
 })

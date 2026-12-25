@@ -131,6 +131,34 @@ describe('age encryption & loadSecrets', () => {
     expect(fallback).toEqual(example)
   })
 
+  it('falls back to example when encrypted file exists without any age identity and allowExample is true', async () => {
+    const dir = await createTempDir()
+    const { recipient } = await generateAgeKeyPair()
+    const armored = await encryptAgeText('export default { ok: false }\n', recipient)
+    await writeFile(path.join(dir, 'secrets.local.ts.age'), armored, 'utf8')
+
+    const missingKeyFile = path.join(dir, 'nonexistent-keys.txt')
+    await expect(
+      loadSecrets({
+        root: dir,
+        example: { ok: true },
+        localFile: 'secrets.local.ts',
+        encryptedFile: 'secrets.local.ts.age',
+        identityFile: missingKeyFile
+      })
+    ).rejects.toThrow(/无法读取 age 私钥文件/)
+
+    const fallback = await loadSecrets({
+      root: dir,
+      example: { ok: true },
+      localFile: 'secrets.local.ts',
+      encryptedFile: 'secrets.local.ts.age',
+      identityFile: missingKeyFile,
+      allowExample: true
+    })
+    expect(fallback).toEqual({ ok: true })
+  })
+
   it('always throws when an encrypted file exists but fails to decrypt even with allowExample', async () => {
     const dir = await createTempDir()
     const { identity } = await generateAgeKeyPair()

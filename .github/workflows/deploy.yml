@@ -54,10 +54,14 @@ jobs:
           cp packages/config/output/rules/*.mrs packages/config/output/rules/*.yaml "${VERIFY_DIR}/profiles/rule-providers/"
           cat > "${VERIFY_DIR}/profiles/proxy-providers/airport-sub.yaml" <<'EOF'
           proxies:
-            - name: Stub-Node
+            - name: SG-Stub
               type: socks5
               server: 127.0.0.1
               port: 1080
+            - name: US-Stub
+              type: socks5
+              server: 127.0.0.1
+              port: 1081
           EOF
 
           ./.tmp/mihomo -t -d "${VERIFY_DIR}/profiles" -f "${VERIFY_DIR}/profiles/home.yaml"

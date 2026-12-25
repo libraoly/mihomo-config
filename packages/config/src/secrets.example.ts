@@ -31,6 +31,12 @@ export default {
 
   base: {
     groups: [
+      group.patch('选择代理', {
+        includeAllProxies: false
+      }),
+      group.patch('自动选择', {
+        exclude: /Relay|Direct|Landing/i
+      }),
       group.patch('AI 服务', {
         proxies: ['Landing-JP', '选择代理', '自动选择', 'SG 新加坡', 'US 美国', '故障转移'],
         default: 'Landing-JP'
@@ -54,7 +60,7 @@ export default {
       }),
       groups: [
         group.patch('自动选择', {
-          exclude: /Relay|Direct|Work/i
+          exclude: /Relay|Direct|Landing|Work/i
         }),
         group.urlTest('Work-Group', {
           icon: 'China',

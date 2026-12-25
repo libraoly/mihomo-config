@@ -85,20 +85,24 @@ describe('buildRules placeholders & .mrs invocation', () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'mhc-mrs-test-'))
     tempDirs.push(root)
 
-    const fakeBin = path.join(root, 'fake-mihomo.sh')
+    const fakeBin = path.join(root, 'fake-mihomo.mjs')
     await writeFile(
       fakeBin,
-      `#!/bin/sh
-if [ "$1" = "-v" ]; then
-  echo "Mihomo Meta fake"
-  exit 0
-fi
-if [ "$1" = "convert-ruleset" ]; then
-  printf '\\x28\\xb5\\x2f\\xfdMRS\\x01' > "$5"
-  cat "$4" >> "$5"
-  exit 0
-fi
-exit 1
+      `#!/usr/bin/env node
+import { readFileSync, writeFileSync } from 'node:fs'
+
+const args = process.argv.slice(2)
+if (args[0] === '-v') {
+  console.log('Mihomo Meta fake')
+  process.exit(0)
+}
+if (args[0] === 'convert-ruleset') {
+  const input = readFileSync(args[3])
+  const header = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x4d, 0x52, 0x53, 0x01])
+  writeFileSync(args[4], Buffer.concat([header, input]))
+  process.exit(0)
+}
+process.exit(1)
 `,
       'utf8'
     )

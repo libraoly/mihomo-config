@@ -101,12 +101,12 @@ PROVIDER_BASE_URL=https://github.com/<owner>/<repo>/releases/download/rules pnpm
 
 | 定制内容                                 | 对应文件                                                                         | 说明                                                       |
 | ---------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| 测速地址、图标库、地区正则、上游规则源   | [packages/config/src/dsl.ts](packages/config/src/dsl.ts)                         | 通过 `createDSL` 注入全局预设与 `bm7` helper（优先全量源） |
+| 测速地址、图标库、地区正则、上游规则源   | [packages/config/src/dsl.ts](packages/config/src/dsl.ts)                         | 通过 `createDSL` 注入全局预设与 `mcx` / `bm7` helper       |
 | 公共 DNS、TUN、Sniffer、策略组与路由骨架 | [packages/config/src/base.ts](packages/config/src/base.ts)                       | 定义跨环境共享的底座配置、公共 `custom` 与固定路由骨架     |
 | 自定义规则片段                           | [packages/config/src/custom/index.ts](packages/config/src/custom/index.ts)       | 按功能维护 `defineFragment`，构建期聚合至各 profile 规则集 |
 | 多环境差异配置                           | [packages/config/src/profiles/index.ts](packages/config/src/profiles/index.ts)   | 组合 `home`、`work` 的 `custom`、`blockQuic` 与私人叠加层  |
 | 私有节点、订阅、API 密钥与私有规则       | [packages/config/src/secrets.example.ts](packages/config/src/secrets.example.ts) | 参照模板在 `src/secrets.local.ts` 中编写并加密             |
-| 公开上游规则集                           | [packages/config/src/rulesets/index.ts](packages/config/src/rulesets/index.ts)   | 注册 `direct`、`proxy`、`ai` 等上游规则集                  |
+| 公开上游规则集                           | [packages/config/src/rulesets/index.ts](packages/config/src/rulesets/index.ts)   | 注册 `private`、`ai`、`proxy`、`direct` 等上游规则集       |
 | 环境变量与输出路径                       | [packages/config/mihomo.config.ts](packages/config/mihomo.config.ts)             | 唯一读取 `process.env` 的配置装配入口                      |
 
 ## 命令与环境变量参考

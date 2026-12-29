@@ -1,6 +1,7 @@
 import { createDSL, type UpstreamSource } from '@mihomo-config/cli'
 
 const BLACKMATRIX7_BASE = 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash'
+const METACUBEX_BASE = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo'
 
 export function bm7(path: string, file?: string): UpstreamSource {
   const id = `bm7-${(file ?? path).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
@@ -10,7 +11,18 @@ export function bm7(path: string, file?: string): UpstreamSource {
   return {
     id,
     urls,
-    format: 'yaml'
+    format: 'yaml',
+    behavior: 'classical'
+  }
+}
+
+export function mcx(kind: 'geosite' | 'geoip', name: string): UpstreamSource {
+  const id = `mcx-${kind}-${name.toLowerCase().replace(/[^a-z0-9!-]+/g, '-')}`
+  return {
+    id,
+    urls: [`${METACUBEX_BASE}/${kind}/${name}.list`],
+    format: 'list',
+    behavior: kind === 'geosite' ? 'domain' : 'ipcidr'
   }
 }
 

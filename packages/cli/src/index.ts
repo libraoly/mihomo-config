@@ -29,6 +29,16 @@ export {
   type UrlTestGroupOptions
 } from '@/dsl'
 export {
+  applyRulesetExclusions,
+  type IpRange,
+  parseCidrRange,
+  rangeToCidrs,
+  type SubtractStats,
+  subtractCidrs,
+  subtractCompiledRuleset,
+  subtractDomains
+} from '@/pipeline/filter'
+export {
   DEFAULT_MIHOMO_VERSION,
   type DownloadMihomoBinOptions,
   downloadMihomoBin,

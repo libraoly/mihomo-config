@@ -12,6 +12,8 @@ export interface DemoteOptions {
   keepProcessRules?: boolean
   /** 严格模式：遇非法域名或 CIDR 直接抛错（用于自定义规则） */
   strict?: boolean
+  /** 输入规则语义：classical（默认）、domain（纯 DomainSet）或 ipcidr（纯 CIDR） */
+  behavior?: 'classical' | 'domain' | 'ipcidr'
 }
 
 export function normalizeDomain(value: string): string {
@@ -34,10 +36,34 @@ export function demoteRules(payload: readonly string[], opts: DemoteOptions = {}
   const ips = new Set<string>()
   const classical = new Set<string>()
   const dropped = new Map<string, number>()
+  const behavior = opts.behavior ?? 'classical'
 
   for (const line of payload) {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
+
+    if (behavior === 'domain') {
+      const normalized = normalizeDomain(trimmed).replace(/^\./, '+.')
+      const err = validateDomainSetEntry(normalized)
+      if (err) {
+        if (opts.strict) throw new Error(`非法域名条目 "${trimmed}": ${err}`)
+        recordDropped(dropped, 'INVALID-DOMAIN')
+        continue
+      }
+      domains.add(normalized)
+      continue
+    }
+
+    if (behavior === 'ipcidr') {
+      const err = validateCidr(trimmed)
+      if (err) {
+        if (opts.strict) throw new Error(`非法 CIDR 条目 "${trimmed}": ${err}`)
+        recordDropped(dropped, 'INVALID-IP')
+        continue
+      }
+      ips.add(trimmed)
+      continue
+    }
 
     const parts = trimmed.split(',').map((p) => p.trim())
     const type = parts[0] as RuleType

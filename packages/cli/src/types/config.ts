@@ -23,6 +23,8 @@ export interface UpstreamSource {
   id: string
   urls: readonly string[]
   format?: 'yaml' | 'list'
+  /** 上游文件格式语义：classical（默认 Clash 规则）、domain（纯 DomainSet）或 ipcidr（纯 CIDR） */
+  behavior?: 'classical' | 'domain' | 'ipcidr'
 }
 
 export interface CustomFragmentDef<Name extends string = string> {
@@ -50,6 +52,10 @@ export interface RulesetDef<Name extends string = string> {
   private?: boolean
   sources?: readonly UpstreamSource[]
   rules?: readonly string[]
+  /** 从该规则集编译结果中显式排除的规则、DomainSet 条目或 CIDR */
+  exclude?: readonly string[]
+  /** 从该规则集中扣除的更高优先级公开规则集名称（消除域名与 IP CIDR 重叠） */
+  subtract?: readonly string[]
   behaviors?: readonly DemoteType[]
   fakeIpFilter?: readonly string[]
   skipSniff?: readonly string[]

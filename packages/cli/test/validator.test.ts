@@ -208,4 +208,71 @@ describe('validateMihomoConfig', () => {
     expect(issues.some((i) => i.level === 'error' && i.message.includes('missing-fakeip'))).toBe(true)
     expect(issues.filter((i) => i.level === 'error' && i.message.includes('必须是 domain behavior'))).toHaveLength(2)
   })
+
+  it('flags security exposures, DNS leaks, missing respect-rules bootstrap, and direct-before-proxy ordering', () => {
+    const insecure: MihomoConfig = {
+      'allow-lan': false,
+      'external-controller': '0.0.0.0:9090',
+      'proxy-groups': [{ name: 'Proxy', type: 'select', proxies: ['DIRECT'] }],
+      'rule-providers': {
+        'direct-domain': { type: 'http', behavior: 'domain', format: 'mrs', url: 'https://example.com/dd.mrs' },
+        'proxy-domain': { type: 'http', behavior: 'domain', format: 'mrs', url: 'https://example.com/pd.mrs' }
+      },
+      dns: {
+        enable: true,
+        listen: '0.0.0.0:1053',
+        'enhanced-mode': 'fake-ip',
+        'respect-rules': true,
+        nameserver: ['https://doh.pub/dns-query'],
+        'nameserver-policy': {
+          'rule-set:direct-domain': ['https://223.5.5.5/dns-query'],
+          'rule-set:direct-domain,proxy-domain': ['https://1.1.1.1/dns-query']
+        }
+      },
+      rules: ['RULE-SET,direct-domain,DIRECT', 'RULE-SET,proxy-domain,Proxy', 'GEOIP,cn,DIRECT', 'MATCH,Proxy']
+    }
+
+    const issues = validateMihomoConfig('insecure', insecure)
+    expect(issues.some((i) => i.level === 'error' && i.message.includes('external-controller'))).toBe(true)
+    expect(issues.some((i) => i.level === 'error' && i.message.includes('proxy-server-nameserver'))).toBe(true)
+    expect(issues.some((i) => i.level === 'warn' && i.message.includes('dns.listen'))).toBe(true)
+    expect(issues.some((i) => i.level === 'warn' && i.message.includes('国内 DNS'))).toBe(true)
+    expect(issues.some((i) => i.level === 'warn' && i.message.includes('no-resolve'))).toBe(true)
+    expect(issues.some((i) => i.level === 'warn' && i.message.includes('direct-domain 位于 proxy-domain 之前'))).toBe(
+      true
+    )
+    expect(issues.some((i) => i.level === 'warn' && i.message.includes('重复引用了 rule-provider'))).toBe(true)
+
+    const hardened: MihomoConfig = {
+      'allow-lan': false,
+      'external-controller': '127.0.0.1:9090',
+      secret: 'strong-secret',
+      'proxy-groups': [{ name: 'Proxy', type: 'select', proxies: ['DIRECT'] }],
+      'rule-providers': {
+        'direct-domain': { type: 'http', behavior: 'domain', format: 'mrs', url: 'https://example.com/dd.mrs' },
+        'proxy-domain': { type: 'http', behavior: 'domain', format: 'mrs', url: 'https://example.com/pd.mrs' }
+      },
+      dns: {
+        enable: true,
+        listen: '127.0.0.1:1053',
+        'enhanced-mode': 'fake-ip',
+        'respect-rules': true,
+        'proxy-server-nameserver': ['https://223.5.5.5/dns-query'],
+        'direct-nameserver': ['https://223.5.5.5/dns-query'],
+        nameserver: ['https://1.1.1.1/dns-query'],
+        'nameserver-policy': {
+          'rule-set:direct-domain': ['https://223.5.5.5/dns-query']
+        }
+      },
+      rules: [
+        'GEOIP,private,DIRECT,no-resolve',
+        'RULE-SET,proxy-domain,Proxy',
+        'RULE-SET,direct-domain,DIRECT',
+        'GEOIP,cn,DIRECT,no-resolve',
+        'MATCH,Proxy'
+      ]
+    }
+
+    expect(validateMihomoConfig('hardened', hardened)).toEqual([])
+  })
 })

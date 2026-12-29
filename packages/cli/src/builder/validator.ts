@@ -2,6 +2,52 @@ import { splitRuleArgs } from '@/builder/compile'
 import type { MihomoConfig, ProxyGroup, ProxyNode } from '@/types/mihomo'
 
 const BUILTIN_TARGETS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE'])
+const NON_PROXY_MATCH_TARGETS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'])
+const DOMESTIC_DNS_HOST_PATTERNS = [
+  /(?:^|\.)doh\.pub$/i,
+  /(?:^|\.)dns\.pub$/i,
+  /(?:^|\.)alidns\.com$/i,
+  /^223\.[56]\.[56]\.[56]$/,
+  /^119\.29\.29\.29$/,
+  /^1\.12\.12\.12$/,
+  /^120\.53\.53\.53$/,
+  /^114\.114\.114\.114$/,
+  /^180\.76\.76\.76$/
+]
+
+function extractListenHost(addr: string): string {
+  const trimmed = addr.trim()
+  if (trimmed.startsWith('[')) {
+    const closeIdx = trimmed.indexOf(']')
+    return closeIdx !== -1 ? trimmed.slice(1, closeIdx).toLowerCase() : trimmed.toLowerCase()
+  }
+  const colonIdx = trimmed.lastIndexOf(':')
+  if (colonIdx === -1) return trimmed.toLowerCase()
+  return trimmed.slice(0, colonIdx).toLowerCase()
+}
+
+function isLoopbackHost(host: string): boolean {
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1'
+}
+
+function extractDnsServerHost(entry: string): string | null {
+  const cleaned = entry.trim().split('#')[0]?.trim() ?? ''
+  if (!cleaned || cleaned === 'system' || cleaned.startsWith('dhcp://')) return null
+  if (cleaned.includes('://')) {
+    try {
+      return new URL(cleaned).hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    } catch {
+      return null
+    }
+  }
+  return extractListenHost(cleaned)
+}
+
+function isDomesticDnsServer(entry: string): boolean {
+  const host = extractDnsServerHost(entry)
+  if (!host) return false
+  return DOMESTIC_DNS_HOST_PATTERNS.some((re) => re.test(host))
+}
 
 export interface ValidationIssue {
   level: 'error' | 'warn'
@@ -240,7 +286,9 @@ export function validateMihomoConfig(profileName: string, config: MihomoConfig):
     }
   }
 
-  const validateDnsRuleSetRef = (expr: string, fieldLabel: string) => {
+  const seenDnsPolicyProviders = new Map<string, string>()
+
+  const validateDnsRuleSetRef = (expr: string, fieldLabel: string, trackDuplicates = false) => {
     if (!expr.startsWith('rule-set:')) return
     const names = expr
       .slice('rule-set:'.length)
@@ -267,22 +315,74 @@ export function validateMihomoConfig(profileName: string, config: MihomoConfig):
           message: `[${profileName}] ${fieldLabel} 引用的 rule-provider "${name}" 必须是 domain behavior（当前为 ${provider.behavior}）`
         })
       }
+      if (trackDuplicates) {
+        const prev = seenDnsPolicyProviders.get(name)
+        if (prev && prev !== expr) {
+          issues.push({
+            level: 'warn',
+            message: `[${profileName}] dns.nameserver-policy 在多条策略中重复引用了 rule-provider "${name}"，可能导致 DNS 分流结果不确定`
+          })
+        } else {
+          seenDnsPolicyProviders.set(name, expr)
+        }
+      }
     }
   }
 
   for (const policyKey of Object.keys(config.dns?.['nameserver-policy'] ?? {})) {
-    validateDnsRuleSetRef(policyKey, 'dns.nameserver-policy')
+    validateDnsRuleSetRef(policyKey, 'dns.nameserver-policy', true)
   }
 
   for (const filterItem of config.dns?.['fake-ip-filter'] ?? []) {
     validateDnsRuleSetRef(filterItem, 'dns.fake-ip-filter')
   }
 
-  for (const rule of config.rules ?? []) {
+  if (config['external-controller']) {
+    const controllerHost = extractListenHost(config['external-controller'])
+    const hasSecret = Boolean(config.secret?.trim())
+    if (!hasSecret) {
+      if (!isLoopbackHost(controllerHost)) {
+        issues.push({
+          level: 'error',
+          message: `[${profileName}] external-controller (${config['external-controller']}) 监听了非回环地址但未配置 secret，存在未授权控制风险`
+        })
+      } else {
+        issues.push({
+          level: 'warn',
+          message: `[${profileName}] external-controller (${config['external-controller']}) 未配置 secret，建议设置鉴权密钥以防止本地浏览器跨站访问`
+        })
+      }
+    }
+  }
+
+  if (config.dns?.enable !== false) {
+    if (config.dns?.['respect-rules'] && !(config.dns['proxy-server-nameserver']?.length ?? 0)) {
+      issues.push({
+        level: 'error',
+        message: `[${profileName}] 启用 dns.respect-rules 时必须配置 dns.proxy-server-nameserver，否则 mihomo 启动失败`
+      })
+    }
+
+    if (config['allow-lan'] === false && config.dns?.listen) {
+      const dnsHost = extractListenHost(config.dns.listen)
+      if (!isLoopbackHost(dnsHost)) {
+        issues.push({
+          level: 'warn',
+          message: `[${profileName}] allow-lan 为 false，但 dns.listen (${config.dns.listen}) 监听了非回环地址，可能向局域网暴露开放 DNS`
+        })
+      }
+    }
+  }
+
+  let matchTarget: string | undefined
+  const ruleSetPosition = new Map<string, number>()
+
+  for (const [idx, rule] of (config.rules ?? []).entries()) {
     const parts = splitRuleArgs(rule)
     const type = parts[0]
     if (type === 'MATCH') {
       const target = parts[1]
+      matchTarget = target
       if (target && !isKnownTarget(target)) {
         issues.push({
           level: 'error',
@@ -295,6 +395,9 @@ export function validateMihomoConfig(profileName: string, config: MihomoConfig):
     if (type === 'RULE-SET') {
       const providerKey = parts[1]
       const target = parts[2]
+      if (providerKey && !ruleSetPosition.has(providerKey)) {
+        ruleSetPosition.set(providerKey, idx)
+      }
       if (providerKey && !ruleProviderNames.has(providerKey)) {
         issues.push({
           level: 'error',
@@ -320,6 +423,42 @@ export function validateMihomoConfig(profileName: string, config: MihomoConfig):
         level: 'error',
         message: `[${profileName}] 规则 "${rule}" 引用了未定义目标 "${target}"`
       })
+    }
+  }
+
+  const proxyByDefault = Boolean(matchTarget && !NON_PROXY_MATCH_TARGETS.has(matchTarget))
+  if (proxyByDefault) {
+    if (config.dns?.enable !== false && config.dns?.nameserver?.some(isDomesticDnsServer)) {
+      issues.push({
+        level: 'warn',
+        message: `[${profileName}] MATCH 默认走代理 ("${matchTarget}")，但 dns.nameserver 包含国内 DNS，未命中规则的海外域名可能触发 DNS 泄露`
+      })
+    }
+
+    if (config.dns?.['enhanced-mode'] === 'fake-ip') {
+      for (const rule of config.rules ?? []) {
+        const parts = splitRuleArgs(rule)
+        if (parts[0] === 'GEOIP' && parts[1]?.toLowerCase() !== 'private' && !parts.includes('no-resolve')) {
+          issues.push({
+            level: 'warn',
+            message: `[${profileName}] 规则 "${rule}" 未附加 no-resolve，在 fake-ip 模式下会对所有未命中域名的连接强制本地 DNS 解析并可能导致泄露`
+          })
+        }
+      }
+    }
+
+    for (const suffix of ['domain', 'classical', 'ip'] as const) {
+      const directPos = ruleSetPosition.get(`direct-${suffix}`)
+      if (directPos === undefined) continue
+      for (const higher of ['ai', 'proxy'] as const) {
+        const higherPos = ruleSetPosition.get(`${higher}-${suffix}`)
+        if (higherPos !== undefined && directPos < higherPos) {
+          issues.push({
+            level: 'warn',
+            message: `[${profileName}] 规则顺序风险：direct-${suffix} 位于 ${higher}-${suffix} 之前，重叠条目会优先直连导致代理泄露`
+          })
+        }
+      }
     }
   }
 

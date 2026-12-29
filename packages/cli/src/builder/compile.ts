@@ -237,6 +237,7 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
   const emittedProviderKeys = new Set<string>()
   const referencedPublicBehaviors = new Map<string, Set<DemoteType>>()
   const referencedCustomBehaviors = new Map<'direct' | 'proxy', Set<DemoteType>>()
+  let firstNonPrivatePublicRuleIdx = -1
 
   const recordEmittedKey = (key: string) => {
     if (emittedProviderKeys.has(key)) {
@@ -344,6 +345,9 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
         }
         recordEmittedKey(key)
         seen.add(demoteType)
+        if (firstNonPrivatePublicRuleIdx === -1 && ruleset.name !== 'private') {
+          firstNonPrivatePublicRuleIdx = finalRules.length
+        }
         finalRules.push(formatRuleSetRule(key, route.target, demoteType))
       }
       continue
@@ -416,7 +420,14 @@ export function compileProfile(input: CompileProfileInput): CompiledProfile {
     const quicRejectRule = 'AND,((NETWORK,UDP),(DST-PORT,443)),REJECT'
     const geoipIdx = finalRules.findIndex(isDnsResolvingGeoipRule)
     const matchIdx = finalRules.findIndex((r) => splitRuleArgs(r)[0] === 'MATCH')
-    const insertIdx = geoipIdx !== -1 ? geoipIdx : matchIdx !== -1 ? matchIdx : finalRules.length
+    const insertIdx =
+      firstNonPrivatePublicRuleIdx !== -1
+        ? firstNonPrivatePublicRuleIdx
+        : geoipIdx !== -1
+          ? geoipIdx
+          : matchIdx !== -1
+            ? matchIdx
+            : finalRules.length
     finalRules.splice(insertIdx, 0, quicRejectRule)
   }
 

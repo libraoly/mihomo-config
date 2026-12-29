@@ -38,20 +38,17 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
   ]
 
   const routes: RouteEntry[] = [
+    { ruleset: 'private', target: 'DIRECT', behaviors: ['domain', 'ip'] },
     { rule: 'GEOIP,private', target: 'DIRECT' },
-    { custom: 'direct', target: 'DIRECT', behaviors: ['domain', 'ip'] },
-    { custom: 'proxy', target: '选择代理', behaviors: ['domain', 'ip'] },
-    { custom: 'direct', target: 'DIRECT', behaviors: ['classical'] },
-    { custom: 'proxy', target: '选择代理', behaviors: ['classical'] },
+    { custom: 'proxy', target: '选择代理', behaviors: ['domain', 'ip', 'classical'] },
+    { custom: 'direct', target: 'DIRECT', behaviors: ['domain', 'ip', 'classical'] },
     { ruleset: 'ai', target: 'AI 服务', behaviors: ['domain', 'classical'] },
-    { ruleset: 'direct', target: '自动直连', behaviors: ['domain'] },
-    { ruleset: 'proxy', target: '选择代理', behaviors: ['domain'] },
-    { ruleset: 'direct', target: '自动直连', behaviors: ['classical'] },
-    { ruleset: 'proxy', target: '选择代理', behaviors: ['classical'] },
+    { ruleset: 'proxy', target: '选择代理', behaviors: ['domain', 'classical'] },
+    { ruleset: 'direct', target: '自动直连', behaviors: ['domain', 'classical'] },
     { ruleset: 'ai', target: 'AI 服务', behaviors: ['ip'] },
-    { ruleset: 'direct', target: '自动直连', behaviors: ['ip'] },
     { ruleset: 'proxy', target: '选择代理', behaviors: ['ip'] },
-    { rule: 'GEOIP,cn', target: '自动直连', noResolve: false },
+    { ruleset: 'direct', target: '自动直连', behaviors: ['ip'] },
+    { rule: 'GEOIP,cn', target: '自动直连', noResolve: true },
     { match: '选择代理' }
   ]
 
@@ -67,8 +64,7 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
 
     general: {
       'mixed-port': 7890,
-      'allow-lan': true,
-      'bind-address': '*',
+      'allow-lan': false,
       'find-process-mode': 'strict',
       'unified-delay': true,
       'tcp-concurrent': true,
@@ -84,8 +80,8 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
       'geo-auto-update': true,
       'geo-update-interval': 24,
       'geox-url': {
-        mmdb: 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb',
-        asn: 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb'
+        mmdb: 'https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb',
+        asn: 'https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb'
       },
       'keep-alive-idle': 600,
       'keep-alive-interval': 15
@@ -104,20 +100,21 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
 
     dns: {
       enable: true,
-      listen: '0.0.0.0:1053',
+      listen: '127.0.0.1:1053',
       ipv6: true,
       'enhanced-mode': 'fake-ip',
       'fake-ip-range': '198.18.0.1/16',
+      'fake-ip-range6': 'fdfe:dcba:9876::1/64',
       'fake-ip-filter-mode': 'blacklist',
       'cache-algorithm': 'arc',
       'respect-rules': true,
       'fake-ip-filter': [
-        '*.lan',
-        '*.localdomain',
-        '*.example',
-        '*.localhost',
-        '*.local',
-        '*.home.arpa',
+        '+.lan',
+        '+.localdomain',
+        '+.example',
+        '+.localhost',
+        '+.local',
+        '+.home.arpa',
         'time.*.com',
         'time.*.gov',
         'time.*.edu.cn',
@@ -148,20 +145,22 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
         'xbox.*.microsoft.com',
         '+.xboxlive.com'
       ],
-      'default-nameserver': ['119.29.29.29', '223.5.5.5'],
-      nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
-      'proxy-server-nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+      'default-nameserver': ['https://223.5.5.5/dns-query', 'https://1.12.12.12/dns-query'],
+      'proxy-server-nameserver': ['https://223.5.5.5/dns-query', 'https://1.12.12.12/dns-query'],
+      'direct-nameserver': ['https://223.5.5.5/dns-query', 'https://1.12.12.12/dns-query'],
+      'direct-nameserver-follow-policy': true,
+      nameserver: ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query'],
       'nameserver-policy': {
-        'rule-set:custom-direct-domain': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
-        'rule-set:custom-proxy-domain,ai-domain,proxy-domain': [
-          'https://1.1.1.1/dns-query',
-          'https://8.8.8.8/dns-query'
-        ]
+        'rule-set:private-domain': ['system'],
+        'rule-set:custom-direct-domain,direct-domain': ['https://223.5.5.5/dns-query', 'https://1.12.12.12/dns-query']
       }
     },
 
     sniffer: {
       enable: true,
+      'force-dns-mapping': true,
+      'parse-pure-ip': true,
+      'override-destination': true,
       sniff: {
         HTTP: { ports: [80, 8080, 8880], 'override-destination': true },
         TLS: { ports: [443, 8443] },
@@ -178,7 +177,6 @@ export function createBase(proxies?: ProxiesDef, overlay?: PrivateProfileOverlay
         '+.tiktok.com'
       ],
       'skip-domain': [
-        '+.apple.com',
         '+.push.apple.com',
         'Mijia Cloud',
         'dlg.io.mi.com',

@@ -188,4 +188,66 @@ process.exit(1)
     const fakeIpYaml = await readFile(path.join(resolved.rulesDir, 'custom-home-fakeip.yaml'), 'utf8')
     expect(fakeIpYaml).toContain('*.lan')
   })
+
+  it('supports domain/ipcidr source behaviors, exclude, and cross-ruleset subtract in buildRules', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'mhc-subtract-test-'))
+    tempDirs.push(root)
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.endsWith('/proxy-domains.list')) {
+        return new Response('+.google.com\n+.bing.com\n', { status: 200 })
+      }
+      if (url.endsWith('/cn-domains.list')) {
+        return new Response('+.baidu.com\n+.cn.bing.com\ndl.google.com\n+.cloudflare-cn.com\n', { status: 200 })
+      }
+      if (url.endsWith('/cn-ips.list')) {
+        return new Response('203.208.32.0/19\n223.4.0.0/14\n', { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    })
+
+    const resolved = resolveConfig(
+      {
+        rulesets: [
+          {
+            name: 'proxy',
+            behaviors: ['domain', 'ip'],
+            sources: [
+              {
+                id: 'proxy-domains',
+                urls: ['https://example.com/proxy-domains.list'],
+                format: 'list',
+                behavior: 'domain'
+              }
+            ],
+            rules: ['IP-CIDR,203.208.32.0/19']
+          },
+          {
+            name: 'direct',
+            behaviors: ['domain', 'ip'],
+            sources: [
+              { id: 'cn-domains', urls: ['https://example.com/cn-domains.list'], format: 'list', behavior: 'domain' },
+              { id: 'cn-ips', urls: ['https://example.com/cn-ips.list'], format: 'list', behavior: 'ipcidr' }
+            ],
+            subtract: ['proxy'],
+            exclude: ['DOMAIN-SUFFIX,cloudflare-cn.com']
+          }
+        ]
+      },
+      { root }
+    )
+
+    await buildRules(resolved, { noMrs: true })
+
+    const directDomains = await readFile(path.join(resolved.rulesDir, 'direct-domain.yaml'), 'utf8')
+    expect(directDomains).toContain('+.baidu.com')
+    expect(directDomains).not.toContain('dl.google.com')
+    expect(directDomains).not.toContain('cn.bing.com')
+    expect(directDomains).not.toContain('cloudflare-cn.com')
+
+    const directIps = await readFile(path.join(resolved.rulesDir, 'direct-ip.yaml'), 'utf8')
+    expect(directIps).toContain('223.4.0.0/14')
+    expect(directIps).not.toContain('203.208.32.0/19')
+  })
 })

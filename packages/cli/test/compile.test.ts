@@ -234,10 +234,10 @@ describe('splitRuleArgs & compileProfile', () => {
       'RULE-SET,custom-work-proxy-ip,WorkProxy,no-resolve',
       'RULE-SET,custom-work-direct-classical,DIRECT,no-resolve',
       'RULE-SET,custom-work-proxy-classical,WorkProxy,no-resolve',
+      'AND,((NETWORK,UDP),(DST-PORT,443)),REJECT',
       'RULE-SET,public-set-domain,Proxy',
       'RULE-SET,public-set-classical,Proxy,no-resolve',
       'RULE-SET,public-set-ip,Proxy,no-resolve',
-      'AND,((NETWORK,UDP),(DST-PORT,443)),REJECT',
       'GEOIP,cn,DIRECT',
       'MATCH,Proxy'
     ])

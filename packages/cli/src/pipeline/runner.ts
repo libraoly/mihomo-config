@@ -10,6 +10,7 @@ import {
 } from '@/pipeline/custom'
 import { type DemotedResult, demoteRules } from '@/pipeline/demoter'
 import { fetchSource, mapWithConcurrency } from '@/pipeline/fetcher'
+import { applyRulesetExclusions, subtractCompiledRuleset } from '@/pipeline/filter'
 import {
   convertToMrs,
   PLACEHOLDER_CLASSICAL,
@@ -146,16 +147,12 @@ async function emitCompiledBuckets(params: {
   return entries
 }
 
-async function processRuleset(params: {
+async function compilePublicRuleset(params: {
   ruleset: RulesetDef
-  rulesDir: string
-  now: string
-  mihomoBin?: string
-  noMrs: boolean
   failedSources: FailedSource[]
   allowPartial: boolean
-}): Promise<{ entries: RulesetManifestEntry[]; domains: string[] }> {
-  const { ruleset, rulesDir, now, mihomoBin, noMrs, failedSources, allowPartial } = params
+}): Promise<CompiledResult | null> {
+  const { ruleset, failedSources, allowPartial } = params
   const results: DemotedResult[] = []
   const sources = ruleset.sources ?? []
   const inlineRules = ruleset.rules ?? []
@@ -164,7 +161,10 @@ async function processRuleset(params: {
     const settled = await mapWithConcurrency(sources, FETCH_CONCURRENCY, async (source) => {
       const { content } = await fetchSource(source.urls)
       const { payload } = parsePayloadWithMeta(content, source.format)
-      return demoteRules(payload, { keepProcessRules: ruleset.keepProcessRules ?? false })
+      return demoteRules(payload, {
+        keepProcessRules: ruleset.keepProcessRules ?? false,
+        behavior: source.behavior
+      })
     })
 
     for (const [i, item] of settled.entries()) {
@@ -193,27 +193,58 @@ async function processRuleset(params: {
     const msg = `[${ruleset.name}] 构建失败：无有效规则来源`
     if (!allowPartial) throw new Error(msg)
     logger.error(msg)
-    return { entries: [], domains: [] }
+    return null
   }
 
-  const compiled = compileRuleset(results)
-  const allowedBehaviors = ruleset.behaviors ?? ['domain', 'ip', 'classical']
-  const entries = await emitCompiledBuckets({
-    ruleset: ruleset.name,
-    compiled,
-    allowedBehaviors,
-    rulesDir,
-    now,
-    mihomoBin,
-    noMrs
-  })
+  let compiled = compileRuleset(results)
+  if (ruleset.exclude && ruleset.exclude.length > 0) {
+    const excluded = applyRulesetExclusions(compiled, ruleset.exclude)
+    compiled = excluded.result
+    const totalRemoved = excluded.removedDomains + excluded.removedIps + excluded.removedClassical
+    if (totalRemoved > 0) {
+      logger.info(
+        `[${ruleset.name}] exclude 已移除 ${excluded.removedDomains} 条域名、${excluded.removedIps} 条 IP、${excluded.removedClassical} 条 classical`
+      )
+    }
+  }
 
-  const summary = entries
-    .map((e) => `${e.demoteType}:${e.placeholder ? '0(placeholder)' : e.count}[${e.formats.join('+')}]`)
-    .join(', ')
-  logger.success(`[${ruleset.name}] 已生成 ${entries.length} 个 provider（${summary}）`)
+  return compiled
+}
 
-  return { entries, domains: compiled.domains }
+function orderBySubtractDependencies(rulesets: readonly RulesetDef[]): RulesetDef[] {
+  const byName = new Map(rulesets.map((r) => [r.name, r]))
+  const state = new Map<string, 0 | 1 | 2>()
+  const ordered: RulesetDef[] = []
+
+  const visit = (ruleset: RulesetDef, stack: string[]) => {
+    const st = state.get(ruleset.name) ?? 0
+    if (st === 2) return
+    if (st === 1) {
+      const cycleStart = stack.indexOf(ruleset.name)
+      const cycle = [...stack.slice(cycleStart), ruleset.name].join(' -> ')
+      throw new Error(`公开规则集 subtract 存在循环依赖：${cycle}`)
+    }
+
+    state.set(ruleset.name, 1)
+    stack.push(ruleset.name)
+
+    for (const depName of ruleset.subtract ?? []) {
+      const dep = byName.get(depName)
+      if (!dep) {
+        throw new Error(`公开规则集 "${ruleset.name}" 的 subtract 引用了未定义或私有规则集 "${depName}"`)
+      }
+      visit(dep, stack)
+    }
+
+    stack.pop()
+    state.set(ruleset.name, 2)
+    ordered.push(ruleset)
+  }
+
+  for (const r of rulesets) {
+    visit(r, [])
+  }
+  return ordered
 }
 
 /** 构建所有公开规则集与各 profile 的自定义规则集 */
@@ -245,19 +276,17 @@ export async function buildRules(config: ResolvedConfig, opts: BuildRulesOptions
 
   logger.info(`开始构建公开规则集（共 ${publicRulesets.length} 个，已跳过私有规则集）...`)
 
+  const orderedPublicRulesets = orderBySubtractDependencies(publicRulesets)
+  const compiledByName = new Map<string, CompiledResult>()
+
   for (const ruleset of publicRulesets) {
-    const { entries, domains } = await processRuleset({
+    const compiled = await compilePublicRuleset({
       ruleset,
-      rulesDir: config.rulesDir,
-      now,
-      mihomoBin,
-      noMrs,
       failedSources,
       allowPartial
     })
-    allEntries.push(...entries)
-    if (domains.length > 0) {
-      domainSets.set(ruleset.name, domains)
+    if (compiled) {
+      compiledByName.set(ruleset.name, compiled)
     }
   }
 
@@ -266,6 +295,56 @@ export async function buildRules(config: ResolvedConfig, opts: BuildRulesOptions
     throw new Error(
       `检测到 ${failedSources.length} 个上游规则源拉取失败，已中止发布（如需跳过请追加 --allow-partial）：\n${details}`
     )
+  }
+
+  for (const ruleset of orderedPublicRulesets) {
+    let compiled = compiledByName.get(ruleset.name)
+    if (!compiled || !ruleset.subtract || ruleset.subtract.length === 0) continue
+
+    let totalDom = 0
+    let totalIp = 0
+    let totalClassical = 0
+    for (const depName of ruleset.subtract) {
+      const depCompiled = compiledByName.get(depName)
+      if (!depCompiled) continue
+      const sub = subtractCompiledRuleset(compiled, depCompiled)
+      compiled = sub.result
+      totalDom += sub.removedDomains
+      totalIp += sub.removedIps
+      totalClassical += sub.removedClassical
+    }
+    compiledByName.set(ruleset.name, compiled)
+    if (totalDom + totalIp + totalClassical > 0) {
+      logger.info(
+        `[${ruleset.name}] subtract(${ruleset.subtract.join(', ')}) 已扣除 ${totalDom} 条域名、${totalIp} 条 IP、${totalClassical} 条 classical`
+      )
+    }
+  }
+
+  for (const ruleset of publicRulesets) {
+    const compiled = compiledByName.get(ruleset.name)
+    if (!compiled) continue
+
+    const allowedBehaviors = ruleset.behaviors ?? ['domain', 'ip', 'classical']
+    const entries = await emitCompiledBuckets({
+      ruleset: ruleset.name,
+      compiled,
+      allowedBehaviors,
+      rulesDir: config.rulesDir,
+      now,
+      mihomoBin,
+      noMrs
+    })
+
+    const summary = entries
+      .map((e) => `${e.demoteType}:${e.placeholder ? '0(placeholder)' : e.count}[${e.formats.join('+')}]`)
+      .join(', ')
+    logger.success(`[${ruleset.name}] 已生成 ${entries.length} 个 provider（${summary}）`)
+
+    allEntries.push(...entries)
+    if (compiled.domains.length > 0) {
+      domainSets.set(ruleset.name, compiled.domains)
+    }
   }
 
   const overlaps = detectDomainOverlaps(domainSets)

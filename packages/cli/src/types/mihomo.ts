@@ -284,6 +284,7 @@ export interface DnsConfig {
   listen?: string
   'enhanced-mode'?: 'fake-ip' | 'redir-host'
   'fake-ip-range'?: string
+  'fake-ip-range6'?: string
   'fake-ip-filter'?: string[]
   'fake-ip-filter-mode'?: 'blacklist' | 'whitelist'
   'default-nameserver'?: string[]
@@ -324,6 +325,10 @@ export interface MihomoConfig {
   ipv6?: boolean
   'global-client-fingerprint'?: string
   'external-controller'?: string
+  'external-controller-cors'?: {
+    'allow-origins'?: string[]
+    'allow-private-network'?: boolean
+  }
   secret?: string
   profile?: {
     'store-selected'?: boolean
